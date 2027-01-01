@@ -154,8 +154,8 @@ export class Renderer {
     const d = Math.min(dt, 0.06);
     this._playElapsed += d;
     this._emaDt = this._emaDt ? this._emaDt + (d - this._emaDt) * 0.08 : d;
-    // Ignore startup warm-up frames, then only step down after a sustained
-    // spell of sub-38fps frames (with fast frames actively paying the debt off).
+    // Ignore startup warm-up frames, then track frame-time debt (fast frames
+    // pay it off) and only scale when the smoothed pace stays below ~51fps.
     if (this._playElapsed > 0.8) {
       this._slowAccum = Math.max(0, this._slowAccum + d - 0.0175);
     }
