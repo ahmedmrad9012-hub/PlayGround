@@ -859,18 +859,21 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
 
 /* Power-up chips (flow beneath the heat meter inside .hud-left) */
 .power-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 5px;
+  width: min(232px, 62vw);
   margin-top: 1px;
 }
 
 .power-chip {
-  display: flex;
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  grid-template-rows: auto 4px;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px 4px 6px;
+  gap: 2px 5px;
+  min-width: 0;
+  padding: 3px 7px 4px 5px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--pc) 58%, transparent);
   background: rgba(8, 12, 21, 0.78);
@@ -886,6 +889,8 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
 }
 
 .power-dot {
+  grid-column: 1;
+  grid-row: 1;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -894,19 +899,26 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
 }
 
 .power-name {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 13px;
-  line-height: 1;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  line-height: 1.05;
+  letter-spacing: 0.05em;
   color: var(--pc);
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .power-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
   display: block;
-  width: 58px;
-  height: 5px;
+  width: auto;
+  height: 4px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.15);
   overflow: hidden;
@@ -1452,10 +1464,10 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   .hud-stat { min-width: 62px; padding: 5px 10px 6px; }
   .hud-stat b { font-size: 21px; }
   .icon-btn { width: 46px; height: 46px; }
-  .power-row { gap: 6px; }
-  .power-chip { padding: 5px 10px 5px 8px; }
-  .power-name { font-size: 15px; }
-  .power-bar { width: 76px; height: 6px; }
+  .power-row { width: min(276px, 46vw); gap: 5px 6px; }
+  .power-chip { padding: 4px 9px 5px 7px; grid-template-columns: 8px minmax(0, 1fr); grid-template-rows: auto 5px; }
+  .power-name { font-size: 13px; }
+  .power-bar { height: 5px; }
   .controls { padding-bottom: calc(16px + var(--safe-bottom)); }
   .ctrl { height: 60px; font-size: 24px; }
   .ctrl-wide { font-size: 25px; }
@@ -1493,6 +1505,10 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   .icon-btn { width: 38px; height: 38px; }
   .heat { padding: 4px 7px; gap: 5px; }
   .heat-pips i { width: 10px; }
+  .power-row { width: min(196px, 58vw); gap: 3px 4px; }
+  .power-chip { padding: 2px 5px 3px 4px; gap: 1px 4px; }
+  .power-name { font-size: 9.5px; }
+  .power-bar { height: 3px; }
   .ctrl { height: 54px; font-size: 19px; }
   .ctrl-wide { font-size: 20px; }
 }

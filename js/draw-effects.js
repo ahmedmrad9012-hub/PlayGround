@@ -12,10 +12,22 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+function rr(ctx, x, y, w, h, r) {
+  const rad = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
 const INVULN_COLOR = {
   revive: '#8df2b0',
   feign: '#d1a8f2',
   armor: '#ffd27a',
+  hover: '#52c7ff',
   invuln: '#fff0d0',
 };
 
@@ -24,6 +36,11 @@ function auraFor(hero) {
   if (hero.dead) return null;
   if (pu.uber > 0) return { color: POWER_INFO.uber.color, kind: 'uber' };
   if (hero.invuln > 0) return { color: INVULN_COLOR[hero.invulnKind] || INVULN_COLOR.invuln, kind: hero.invulnKind || 'invuln' };
+  if (pu.jetpack > 0) return { color: POWER_INFO.jetpack.color, kind: 'jetpack' };
+  if (pu.hoverboard > 0) return { color: POWER_INFO.hoverboard.color, kind: 'hoverboard' };
+  if (pu.multiplier > 0) return { color: POWER_INFO.multiplier.color, kind: 'multiplier' };
+  if (pu.sneakers > 0) return { color: POWER_INFO.sneakers.color, kind: 'sneakers' };
+  if (pu.magnet > 0) return { color: POWER_INFO.magnet.color, kind: 'magnet' };
   if (pu.crit > 0) return { color: POWER_INFO.crit.color, kind: 'crit' };
   if (pu.bonk > 0) return { color: POWER_INFO.bonk.color, kind: 'bonk' };
   return null;
@@ -142,6 +159,18 @@ export function emitEffect(r, evt, game) {
       const side = evt.x >= p.x ? 1 : -1;
       const q = S(p.x + side * 0.55, 1.4, 0.25);
       if (q.vis) addFloat(r, `CLOSE CALL +${evt.points}`, q.x, q.y, '#9fe9ff', 0.72);
+      break;
+    }
+    case 'hoverSave': {
+      const f = S(p.x, 0.04, 0);
+      addParticle(r, { kind: 'ring', x: f.x, y: f.y - 70, size: 190, life: 0.56, vx: 0, vy: 0, color: INVULN_COLOR.hover, alpha: 0.95 });
+      addFloat(r, 'HOVERBOARD SAVE!', f.x, f.y - 110, INVULN_COLOR.hover, 0.96);
+      for (let i = 0; i < 14; i++) {
+        const a = rnd(0, TAU);
+        addParticle(r, { kind: 'spark', x: f.x + Math.cos(a) * 30, y: f.y - 70 + Math.sin(a) * 30, vx: Math.cos(a) * rnd(90, 260), vy: Math.sin(a) * rnd(90, 260), gravity: 120, life: rnd(0.35, 0.6), size: 3, color: INVULN_COLOR.hover, len: 12 });
+      }
+      r.shake = Math.max(r.shake, 6);
+      r.flash = Math.max(r.flash, 0.1);
       break;
     }
     case 'armor':
@@ -348,8 +377,11 @@ export function drawScreenFx(r, game, state) {
     const pu = game.powerups;
     let color = null;
     if (pu.uber > 0) color = POWER_INFO.uber.color;
+    else if (pu.jetpack > 0) color = POWER_INFO.jetpack.color;
     else if (pu.crit > 0) color = POWER_INFO.crit.color;
     else if (pu.bonk > 0) color = POWER_INFO.bonk.color;
+    else if (pu.multiplier > 0) color = POWER_INFO.multiplier.color;
+    else if (pu.magnet > 0) color = POWER_INFO.magnet.color;
     else if (game.player.invuln > 0) color = INVULN_COLOR[game.player.invulnKind] || '#fff0d0';
     if (color) {
       const pulse = 0.8 + 0.2 * Math.sin(r.time * 7);
@@ -382,6 +414,25 @@ export function spawnRunDust(r, hero, dt, state) {
       if (Math.random() < 0.8) addParticle(r, { kind: 'spark', x: f.x + rnd(-24, 24), y: f.y - rnd(0, 5), vx: rnd(-260, 260), vy: rnd(-190, -40), gravity: 760, life: rnd(0.18, 0.34), size: 2.2, color: Math.random() < 0.5 ? '#ffc44d' : '#ffe6a8', len: 10 });
     }
     return;
+  }
+  if (pu.jetpack > 0) {
+    r.dustTimer = 0.02;
+    const b = S(hero.x + rnd(-0.22, 0.22), hero.y - 0.08, -0.12);
+    if (b.vis) {
+      addParticle(r, { kind: 'spark', x: b.x, y: b.y, vx: rnd(-45, 45), vy: rnd(180, 320), gravity: 80, drag: 0.9, life: rnd(0.16, 0.3), size: rnd(2.6, 4.4), color: Math.random() < 0.45 ? '#fff0b0' : POWER_INFO.jetpack.color, len: 16 });
+      if (Math.random() < 0.3) addParticle(r, { kind: 'smoke', x: b.x, y: b.y, vx: rnd(-20, 20), vy: rnd(60, 130), gravity: -20, drag: 1.2, life: rnd(0.3, 0.5), size: rnd(7, 13), color: 'rgba(120,104,96,0.22)' });
+    }
+    return;
+  }
+  if (pu.hoverboard > 0) {
+    r.dustTimer = 0.03;
+    const b = S(hero.x + rnd(-0.32, 0.32), 0.08, -0.12);
+    if (b.vis) addParticle(r, { kind: 'spark', x: b.x, y: b.y, vx: rnd(-60, 60), vy: rnd(30, 130), gravity: 40, drag: 0.8, life: rnd(0.24, 0.42), size: rnd(2.2, 4), color: Math.random() < 0.5 ? POWER_INFO.hoverboard.color : '#d9f4ff', len: 13 });
+  }
+  if (pu.magnet > 0 && Math.random() < 0.4) {
+    const a = rnd(0, TAU);
+    const b = S(hero.x + Math.cos(a) * rnd(0.4, 1.1), hero.y + 0.55 + Math.sin(a) * 0.45, -0.05);
+    if (b.vis) addParticle(r, { kind: 'spark', x: b.x, y: b.y, vx: -Math.cos(a) * 130, vy: -Math.sin(a) * 80, gravity: 0, drag: 1.5, life: 0.24, size: 2.4, color: POWER_INFO.magnet.color, len: 11 });
   }
   if (pu.uber > 0) {
     r.dustTimer = 0.034;
@@ -481,6 +532,29 @@ export function drawHero(r, state, hero) {
     ctx.beginPath();
     ctx.ellipse(p.x, cy, hpx * 0.72, hpx * 0.86, 0, 0, TAU);
     ctx.fill();
+    ctx.restore();
+  }
+
+  // Hoverboard deck under the hero's feet.
+  if (pu.hoverboard > 0 && !hero.dead) {
+    ctx.save();
+    const by = p.y + hpx * 0.025;
+    const bw = Math.max(wpx * 1.36, hpx * 0.78), bh = Math.max(4, hpx * 0.11);
+    const bglow = ctx.createRadialGradient(p.x, by + bh * 0.5, 0, p.x, by + bh * 0.5, bw * 0.8);
+    bglow.addColorStop(0, hexA(POWER_INFO.hoverboard.color, 0.42));
+    bglow.addColorStop(1, hexA(POWER_INFO.hoverboard.color, 0));
+    ctx.fillStyle = bglow;
+    ctx.beginPath();
+    ctx.ellipse(p.x, by + bh * 0.5, bw * 0.8, bh * 2.2, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#1c4c72';
+    rr(ctx, p.x - bw / 2, by - bh * 0.5, bw, bh, bh * 0.5);
+    ctx.fill();
+    ctx.fillStyle = POWER_INFO.hoverboard.color;
+    rr(ctx, p.x - bw * 0.36, by - bh * 0.16, bw * 0.72, bh * 0.32, bh * 0.16);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(p.x - bw * 0.42, by - bh * 0.42, bw * 0.84, Math.max(1, bh * 0.14));
     ctx.restore();
   }
 

@@ -301,6 +301,25 @@ export function drawSky(r, game, state) {
   }
   ctx.globalAlpha = 1;
 
+  // Slow flock of birds crossing the sunset.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(24, 25, 38, 0.72)';
+  ctx.lineWidth = Math.max(1.2, W * 0.0018);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const speed = 10 + (i % 3) * 4;
+    const bx = ((t * speed + i * 67) % (W + 140)) - 70 - camX * 6;
+    const by = hz * (0.2 + (i % 3) * 0.08) + Math.sin(t * 0.6 + i * 1.9) * 9;
+    const flap = Math.sin(t * 5.4 + i * 1.3) * (4 + (i % 2) * 1.5);
+    const span = 4.5 + (i % 3) * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(bx - span, by - flap * 0.5);
+    ctx.quadraticCurveTo(bx - span * 0.4, by - flap, bx, by);
+    ctx.quadraticCurveTo(bx + span * 0.4, by - flap, bx + span, by - flap * 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
   // Blinking aviation beacons.
   for (let s = 0; s < stacks.length; s++) {
     const [fx, , fh] = stacks[s];
@@ -359,11 +378,10 @@ function wallPoster(r, side, z, styleIdx, scroll) {
     q(0.38, 0.44, 0.62, 0.62, st[0]);
   }
 }
-export function drawGround(r, game, state) {
-  const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon, scroll = state === 'menu' ? game.attract.scroll : game.dist;
-  const zN = -4.8, zF = 165;
-
-  // Terrain/ground wash.
+// Backdrop ground wash, drawn before trackside buildings so their bases are
+// properly occluded by the station wall and ballast drawn afterwards.
+export function drawGroundBase(r, game, state) {
+  const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon;
   let g = ctx.createLinearGradient(0, hz, 0, H + 30);
   g.addColorStop(0, '#5d403e');
   g.addColorStop(0.38, '#40363b');
@@ -378,7 +396,17 @@ export function drawGround(r, game, state) {
   g.addColorStop(1, 'rgba(255,120,80,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, hz, W, H - hz);
+}
 
+export function drawGround(r, game, state) {
+  const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon, scroll = state === 'menu' ? game.attract.scroll : game.dist;
+  const zN = -4.8, zF = 165;
+
+  let g = ctx.createLinearGradient(0, hz, 0, H);
+  g.addColorStop(0, '#6f5750');
+  g.addColorStop(0.18, '#4d474d');
+  g.addColorStop(0.6, '#393840');
+  g.addColorStop(1, '#25242c');
   const P = (x, y, z) => r.proj(x, y, z);
 
   // Ballast corridor.
@@ -473,6 +501,473 @@ export function drawGround(r, game, state) {
       // Dark foot shadow next to each rail.
       r.quad(P(rx + 0.055, 0.02, zN), P(rx + 0.12, 0.02, zN), P(rx + 0.12, 0.02, zF), P(rx + 0.055, 0.02, zF), 'rgba(0,0,0,0.22)');
     }
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Trackside architecture: layered station warehouses, brick blocks, rooftop
+// water tanks, animated vents/steam and animated platform travelers. Drawn
+// before drawGround so the station wall naturally hides the building bases.
+// ---------------------------------------------------------------------------
+const BUILDING_PALETTES = [
+  { wall0: '#8a533f', wall1: '#4a2f2d', trim: '#c98a5a', roof: '#2c2a34', window: '#ffd27a', dark: '#241c24' },
+  { wall0: '#566273', wall1: '#2d3646', trim: '#9fb0c2', roof: '#1d2430', window: '#ffd58a', dark: '#161c26' },
+  { wall0: '#947459', wall1: '#4e3f35', trim: '#d7b184', roof: '#302b32', window: '#ffe1a0', dark: '#2a2326' },
+  { wall0: '#446f6d', wall1: '#263f46', trim: '#9cc7bd', roof: '#1f2c35', window: '#ffd88e', dark: '#152229' },
+];
+
+const SIGN_TEXTS = ['MANN CO.', 'RED FREIGHT', 'BLU LINE', 'GRAVEL PIT', '2FORT DEPOT', 'UPWARD'];
+
+const TRAVELER_COLORS = ['#c25743', '#3f73a6', '#c99d47', '#5e8f68', '#916ba8', '#d9c6a4', '#b34f76', '#4e9a9a'];
+
+function screenCircle(ctx, x, y, r, fill) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.5, r), 0, TAU);
+  ctx.fill();
+}
+
+export function drawBuildings(r, game, state) {
+  const ctx = r.ctx, t = r.time;
+  ctx.save();
+  const scroll = state === 'menu' ? game.attract.scroll : game.dist;
+  const P = (x, y, z) => r.proj(x, y, z);
+  const sp = 17.5;
+
+  // Draw far-to-near so closer facades overlap the blocks behind them.
+  const blocks = [];
+  for (const side of [-1, 1]) {
+    const off = side < 0 ? 2.5 : 10.5;
+    const k0 = Math.floor((scroll - 6 - off) / sp);
+    for (let k = k0; k < k0 + 8; k++) {
+      const zNear = k * sp + off - scroll;
+      const zFar = zNear + sp - 2.6;
+      if (zFar < -4 || zNear > 120) continue;
+      blocks.push({ side, k, zNear, zFar });
+    }
+  }
+  blocks.sort((a, b) => b.zNear - a.zNear);
+
+  for (const b of blocks) {
+    const { side, k, zNear, zFar } = b;
+    const seed = k * 2 + (side > 0 ? 1 : 0);
+    const hv = (n) => hash(seed * 17.31 + n * 5.77);
+    const variant = Math.abs(seed) % BUILDING_PALETTES.length;
+    const pal = BUILDING_PALETTES[variant];
+    const innerX = side * (6.35 + hv(1) * 1.35);
+    const depth = 4.2 + hv(2) * 3.2;
+    const outerX = innerX + side * depth;
+    const H = 4.2 + hv(3) * 4.4 + (variant === 1 ? 1.6 : 0) + (variant === 2 ? 0.8 : 0);
+    const zN = Math.max(zNear, -4.7);
+    if (zFar <= zN + 0.25) continue;
+    const fog = r.fog(Math.max(0, (zN + zFar) * 0.5));
+
+    // Inner wall facing the tracks.
+    const baseA = P(innerX, 0, zN), baseB = P(innerX, 0, zFar);
+    const topA = P(innerX, H, zN), topB = P(innerX, H, zFar);
+    let g = ctx.createLinearGradient(0, topA.y, 0, baseA.y);
+    g.addColorStop(0, hexA(pal.wall0, 0.96 * fog + 0.04));
+    g.addColorStop(0.45, hexA(pal.wall1, fog));
+    g.addColorStop(1, 'rgba(16,14,20,0.92)');
+    r.quad(baseA, baseB, topB, topA, g);
+
+    // Roof plane receding away from the tracks.
+    const roofA = P(outerX, H, zN), roofB = P(outerX, H, zFar);
+    r.quad(topA, topB, roofB, roofA, hexA(pal.roof, fog), 'rgba(12,14,20,0.45)', 1);
+    // Warm sunset rim on the inner parapet.
+    r.quad(P(innerX, H, zN), P(innerX, H, zFar), P(innerX, H + 0.22, zFar), P(innerX, H + 0.22, zN), hexA(pal.trim, 0.72 * fog));
+    // Parapet edge cap.
+    r.quad(P(innerX, H + 0.22, zN), P(outerX, H + 0.22, zN), P(outerX, H + 0.22, zFar), P(innerX, H + 0.22, zFar), 'rgba(20,18,26,0.32)');
+    // Horizontal floor / cornice lines.
+    for (const y of [H * 0.58, H * 0.84]) {
+      r.quad(P(innerX, y, zN), P(innerX, y, zFar), P(innerX, y + 0.09, zFar), P(innerX, y + 0.09, zN), hexA(pal.dark, 0.36 * fog));
+    }
+
+    // Window grid with warm lit panes and occasional TV flicker.
+    const span = zFar - zN;
+    const cols = Math.max(2, Math.floor(span / 1.85));
+    const rows = Math.max(1, Math.floor((H - 2.1) / 1.38));
+    const colStep = span / cols;
+    for (let c = 0; c < cols; c++) {
+      const z0 = zN + 0.55 + c * colStep;
+      const z1 = z0 + Math.min(0.82, colStep * 0.52);
+      if (z1 > zFar - 0.2 || z1 < -3.5) continue;
+      for (let row = 0; row < rows; row++) {
+        const wy0 = 1.95 + row * 1.36;
+        const wy1 = wy0 + 0.78;
+        if (wy1 > H - 0.45) continue;
+        const winHash = hash(seed * 9.1 + c * 3.3 + row * 7.9);
+        const lit = winHash > 0.44;
+        const flick = lit && winHash > 0.86 ? 0.72 + 0.28 * Math.sin(t * 7 + c * 2.1 + row) : 1;
+        const fill = lit
+          ? hexA(winHash > 0.66 ? pal.window : '#ffb060', (0.62 + hv(c + row * 3) * 0.32) * flick * fog)
+          : `rgba(9,12,20,${0.62 * fog})`;
+        r.quad(P(innerX, wy0, z0), P(innerX, wy0, z1), P(innerX, wy1, z1), P(innerX, wy1, z0), fill, hexA(pal.dark, 0.55 * fog), 1);
+        // Window sill highlight.
+        r.quad(P(innerX, wy0 - 0.07, z0 - 0.02), P(innerX, wy0 - 0.07, z1 + 0.02), P(innerX, wy0, z1 + 0.02), P(innerX, wy0, z0 - 0.02), hexA(pal.trim, 0.2 * fog));
+      }
+    }
+
+    // Painted depot sign on some facades.
+    if (variant === 1 || variant === 3) {
+      const sN = zN + 1.1, sF = Math.min(zFar - 0.5, sN + span * 0.62);
+      const sy0 = H - 1.12, sy1 = H - 0.48;
+      if (sF > sN + 0.8 && sN > -2.5) {
+        r.quad(P(innerX - side * 0.03, sy0, sN), P(innerX - side * 0.03, sy0, sF), P(innerX - side * 0.03, sy1, sF), P(innerX - side * 0.03, sy1, sN), 'rgba(13,18,27,0.9)', 'rgba(255,210,145,0.5)', 1);
+        const mid = P(innerX - side * 0.04, (sy0 + sy1) / 2, (sN + sF) / 2);
+        const label = SIGN_TEXTS[Math.abs(seed + variant) % SIGN_TEXTS.length];
+        const fs = Math.min(34, (sy1 - sy0) * 0.6 * mid.s);
+        if (mid.vis && fs > 4.5) {
+          ctx.save();
+          ctx.globalAlpha = 0.85 * fog;
+          ctx.fillStyle = variant === 1 ? '#ffd48a' : '#bfe6dd';
+          ctx.font = `400 ${fs}px Anton, Impact, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const tw = ctx.measureText(label).width;
+          const maxW = Math.abs(P(innerX, 0, sF).x - P(innerX, 0, sN).x) * 0.8;
+          if (tw > maxW && maxW > 1) {
+            ctx.font = `400 ${fs * (maxW / tw)}px Anton, Impact, sans-serif`;
+          }
+          ctx.fillText(label, mid.x, mid.y);
+          ctx.restore();
+        }
+      }
+    }
+
+    // Rooftop water tank (industrial / depot variants).
+    if (variant !== 2 && H > 4.6) {
+      const wtZ = zNear + 2.7 + hv(4) * 2.2;
+      if (wtZ > -3.8 && wtZ < zFar - 1) {
+        const wtX = outerX - side * (1.7 + hv(5) * 0.9);
+        const wp = P(wtX, H, wtZ);
+        if (wp.vis && wp.s > 2.2) {
+          const s = wp.s;
+          const tw = 1.75 * s, th = 1.5 * s, legH = 0.72 * s;
+          // Support legs.
+          ctx.strokeStyle = hexA(pal.dark, 0.9 * fog);
+          ctx.lineWidth = Math.max(1, 0.11 * s);
+          ctx.lineCap = 'round';
+          for (const u of [-0.42, -0.14, 0.14, 0.42]) {
+            ctx.beginPath();
+            ctx.moveTo(wp.x + u * tw, wp.y);
+            ctx.lineTo(wp.x + u * tw * 0.8, wp.y - legH);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.moveTo(wp.x - tw * 0.42, wp.y - legH * 0.25);
+          ctx.lineTo(wp.x + tw * 0.4, wp.y - legH * 0.72);
+          ctx.moveTo(wp.x + tw * 0.42, wp.y - legH * 0.25);
+          ctx.lineTo(wp.x - tw * 0.4, wp.y - legH * 0.72);
+          ctx.stroke();
+          // Tank cylinder.
+          const ty = wp.y - legH - th;
+          const tg = ctx.createLinearGradient(wp.x - tw / 2, 0, wp.x + tw / 2, 0);
+          tg.addColorStop(0, `rgba(32,30,40,${0.94 * fog})`);
+          tg.addColorStop(0.42, hexA('#8b6b52', fog));
+          tg.addColorStop(0.72, hexA('#5b463c', fog));
+          tg.addColorStop(1, `rgba(24,22,30,${0.94 * fog})`);
+          ctx.fillStyle = tg;
+          rr(ctx, wp.x - tw / 2, ty, tw, th, tw * 0.1);
+          ctx.fill();
+          // Hoops.
+          ctx.strokeStyle = `rgba(22,20,28,${0.45 * fog})`;
+          ctx.lineWidth = Math.max(1, s * 0.045);
+          for (const v of [0.22, 0.5, 0.78]) {
+            ctx.beginPath();
+            ctx.moveTo(wp.x - tw / 2, ty + th * v);
+            ctx.lineTo(wp.x + tw / 2, ty + th * v);
+            ctx.stroke();
+          }
+          // Conical cap.
+          ctx.fillStyle = hexA(pal.roof, fog);
+          ctx.beginPath();
+          ctx.moveTo(wp.x - tw * 0.56, ty + 2);
+          ctx.lineTo(wp.x, ty - th * 0.42);
+          ctx.lineTo(wp.x + tw * 0.56, ty + 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = hexA(pal.trim, 0.35 * fog);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(wp.x - tw * 0.5, ty + 1);
+          ctx.lineTo(wp.x, ty - th * 0.4);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Rooftop vents and animated steam.
+    const ventCount = variant === 0 || variant === 1 ? 2 : 1;
+    for (let vi = 0; vi < ventCount; vi++) {
+      const vz = zNear + 3.8 + vi * 4.1 + hv(6 + vi) * 1.6;
+      if (vz < -3 || vz > zFar - 0.6) continue;
+      const vx = outerX - side * (0.8 + hv(8 + vi) * 1.4);
+      const vp = P(vx, H + 0.32, vz);
+      if (!vp.vis || vp.s < 1.5) continue;
+      const vw = Math.max(2, 0.34 * vp.s), vh = Math.max(2, 0.38 * vp.s);
+      ctx.fillStyle = hexA('#3a3b46', 0.92 * fog);
+      rr(ctx, vp.x - vw / 2, vp.y - vh, vw, vh, vw * 0.26);
+      ctx.fill();
+      ctx.fillStyle = hexA(pal.trim, 0.4 * fog);
+      ctx.fillRect(vp.x - vw * 0.56, vp.y - vh - 1, vw * 1.12, Math.max(1, vh * 0.2));
+      // Steam puffs drifting upward.
+      if (vp.s > 4) {
+        for (let i = 0; i < 4; i++) {
+          const ph = (t * 0.16 + i / 4 + hv(10 + vi) + seed * 0.07) % 1;
+          const pr = (0.1 + ph * 0.42) * vp.s;
+          const px = vp.x + ph * vp.s * 0.55 + Math.sin(ph * 6 + vi * 2) * vp.s * 0.08;
+          const py = vp.y - vh - ph * vp.s * 1.9;
+          ctx.globalAlpha = (1 - ph) * 0.2 * fog;
+          ctx.fillStyle = '#e6c7b2';
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Rooftop antenna / aerial array on a couple of blocks.
+    if (variant === 1 && zNear > 4) {
+      const ap = P(outerX - side * 2.4, H + 1.35, zNear + 6.2);
+      if (ap.vis && ap.s > 2) {
+        ctx.strokeStyle = hexA('#1a1d27', 0.85 * fog);
+        ctx.lineWidth = Math.max(1, ap.s * 0.045);
+        ctx.beginPath();
+        ctx.moveTo(ap.x, ap.y);
+        ctx.lineTo(ap.x, ap.y + ap.s * 1.35);
+        ctx.moveTo(ap.x - ap.s * 0.32, ap.y + ap.s * 0.32);
+        ctx.lineTo(ap.x + ap.s * 0.32, ap.y + ap.s * 0.32);
+        ctx.moveTo(ap.x - ap.s * 0.2, ap.y + ap.s * 0.52);
+        ctx.lineTo(ap.x + ap.s * 0.2, ap.y + ap.s * 0.52);
+        ctx.stroke();
+        const blink = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.7 + seed));
+        screenCircle(ctx, ap.x, ap.y, Math.max(1.2, ap.s * 0.07), `rgba(255,92,64,${0.25 + blink * 0.75})`);
+        ctx.fillStyle = `rgba(255,90,60,${0.12 * blink})`;
+        ctx.beginPath();
+        ctx.arc(ap.x, ap.y, Math.max(4, ap.s * 0.28), 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    // Telegraph poles between buildings and the station wall.
+    for (const pz of [zNear + 1.2, zNear + 10.4]) {
+      if (pz < -4.2 || pz > 84) continue;
+      const pxw = side * 5.86;
+      const poleTop = r.proj(pxw, 5.15, pz);
+      const poleBase = r.proj(pxw, 0.18, pz);
+      if (!poleTop.vis || !poleBase.vis || poleTop.s < 2) continue;
+      const s = poleTop.s;
+      ctx.strokeStyle = `rgba(24,26,36,${0.85 * fog})`;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.2, s * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(poleBase.x, poleBase.y);
+      ctx.lineTo(poleTop.x, poleTop.y);
+      ctx.moveTo(poleTop.x - s * 0.38, poleTop.y + s * 0.15);
+      ctx.lineTo(poleTop.x + s * 0.38, poleTop.y + s * 0.15);
+      ctx.stroke();
+      // Ceramic insulators.
+      ctx.fillStyle = `rgba(210,205,196,${0.55 * fog})`;
+      for (const u of [-0.34, 0.34]) {
+        ctx.beginPath();
+        ctx.ellipse(poleTop.x + u * s, poleTop.y + s * 0.1, Math.max(1, s * 0.045), Math.max(1.5, s * 0.075), 0, 0, TAU);
+        ctx.fill();
+      }
+      // Sagging wires to the next pole down the line.
+      const next = r.proj(pxw, 5.05, pz + 9.2);
+      if (next.vis) {
+        ctx.strokeStyle = `rgba(22,24,34,${0.34 * fog})`;
+        ctx.lineWidth = Math.max(0.8, s * 0.022);
+        for (const u of [-0.34, 0.34]) {
+          ctx.beginPath();
+          ctx.moveTo(poleTop.x + u * s, poleTop.y + s * 0.1);
+          ctx.quadraticCurveTo(
+            (poleTop.x + next.x) / 2 + u * s * 0.7,
+            (poleTop.y + next.y) / 2 + s * 0.55 + Math.sin(t * 1.8 + pz) * s * 0.04,
+            next.x + u * next.s, next.y + next.s * 0.1,
+          );
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function drawPlatformLife(r, game, state) {
+  const ctx = r.ctx, t = r.time;
+  const scroll = state === 'menu' ? game.attract.scroll : game.dist;
+  const P = (x, y, z) => r.proj(x, y, z);
+  const sp = 12.5;
+
+  // Collect passengers and platform props, then draw near-to-far per side.
+  const people = [];
+  for (const side of [-1, 1]) {
+    const off = side < 0 ? 1.5 : 6.5;
+    const k0 = Math.floor((scroll - 6 - off) / sp);
+    for (let k = k0; k < k0 + 8; k++) {
+      const z = k * sp + off - scroll;
+      if (z < -4.2 || z > 78) continue;
+      const seed = k * 2 + (side > 0 ? 1 : 0);
+      const hv = (n) => hash(seed * 13.7 + n * 4.3);
+      people.push({
+        z, side, seed,
+        x: side * (3.62 + hv(1) * 0.92),
+        color: TRAVELER_COLORS[Math.abs(seed) % TRAVELER_COLORS.length],
+        hat: hv(2) > 0.58,
+        coat: hv(3) > 0.5,
+        luggage: hv(4) > 0.62,
+        tall: 0.92 + hv(5) * 0.17,
+        phase: hv(6) * TAU,
+        walk: hv(7) > 0.45,
+      });
+    }
+  }
+  // Platform crates / benches between passengers.
+  const props = [];
+  for (const side of [-1, 1]) {
+    const off = side < 0 ? 5.5 : 10.5;
+    const pk0 = Math.floor((scroll - 6 - off) / sp);
+    for (let k = pk0; k < pk0 + 8; k++) {
+      const z = k * sp + off - scroll;
+      if (z < -4 || z > 70) continue;
+      const seed = k * 3 + (side > 0 ? 2 : 0);
+      props.push({
+        z, side, seed,
+        x: side * (4.35 + hash(seed * 5.1) * 0.42),
+        bench: Math.abs(seed) % 3 === 0,
+      });
+    }
+  }
+  const all = people.map((p) => ({ ...p, kind: 'person' })).concat(props.map((p) => ({ ...p, kind: 'prop' })));
+  all.sort((a, b) => b.z - a.z);
+
+  for (const item of all) {
+    const fog = r.fog(item.z);
+    if (item.kind === 'prop') {
+      const base = P(item.x, 0.18, item.z);
+      if (!base.vis || base.s < 2) continue;
+      const s = base.s;
+      if (item.bench) {
+        const bw = Math.max(5, 1.35 * s), bh = Math.max(3, 0.42 * s);
+        ctx.save();
+        ctx.globalAlpha = 0.9 * fog;
+        // Bench back and seat.
+        ctx.fillStyle = '#2c2a34';
+        rr(ctx, base.x - bw / 2, base.y - bh * 1.9, bw, bh * 1.05, bh * 0.2);
+        ctx.fill();
+        ctx.fillStyle = '#6b4a35';
+        rr(ctx, base.x - bw / 2, base.y - bh * 0.95, bw, bh * 0.5, bh * 0.14);
+        ctx.fill();
+        ctx.fillStyle = '#1c1b23';
+        ctx.fillRect(base.x - bw * 0.42, base.y - bh * 0.46, Math.max(1, bw * 0.08), bh * 0.46);
+        ctx.fillRect(base.x + bw * 0.34, base.y - bh * 0.46, Math.max(1, bw * 0.08), bh * 0.46);
+        ctx.restore();
+      } else {
+        const cw = Math.max(4, 0.72 * s), ch = Math.max(4, 0.66 * s);
+        ctx.save();
+        ctx.globalAlpha = 0.92 * fog;
+        ctx.fillStyle = '#6e4b2d';
+        ctx.fillRect(base.x - cw / 2, base.y - ch, cw, ch);
+        ctx.strokeStyle = '#3d2917';
+        ctx.lineWidth = Math.max(1, s * 0.035);
+        ctx.strokeRect(base.x - cw / 2, base.y - ch, cw, ch);
+        ctx.beginPath();
+        ctx.moveTo(base.x - cw / 2, base.y - ch * 0.5);
+        ctx.lineTo(base.x + cw / 2, base.y - ch * 0.5);
+        ctx.moveTo(base.x, base.y - ch);
+        ctx.lineTo(base.x, base.y);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,206,150,0.22)';
+        ctx.fillRect(base.x - cw / 2, base.y - ch, cw, Math.max(1, ch * 0.12));
+        ctx.restore();
+      }
+      continue;
+    }
+
+    const p = item;
+    const base = P(p.x, 0.18, p.z);
+    if (!base.vis || base.s < 2.2) continue;
+    const s = base.s;
+    const h = 1.52 * p.tall * s;
+    if (base.x < -80 || base.x > r.W + 80) continue;
+    const stride = p.walk ? Math.sin(t * 6.2 + p.phase) : 0;
+    const bob = p.walk ? Math.abs(Math.sin(t * 6.2 + p.phase)) * h * 0.025 : Math.sin(t * 1.3 + p.phase) * h * 0.012;
+    const y = base.y - bob;
+
+    ctx.save();
+    ctx.globalAlpha *= 0.94 * fog;
+    // Contact shadow.
+    ctx.fillStyle = 'rgba(4,6,10,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(base.x, base.y + 1, h * 0.24, h * 0.07, 0, 0, TAU);
+    ctx.fill();
+    // Legs.
+    ctx.strokeStyle = '#1e202b';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.4, h * 0.075);
+    for (const dir of [-1, 1]) {
+      const swing = stride * dir * h * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(base.x + dir * h * 0.055, y - h * 0.36);
+      ctx.lineTo(base.x + dir * h * 0.07 + swing, base.y - 1);
+      ctx.stroke();
+    }
+    // Coat / torso.
+    const torsoW = h * (p.coat ? 0.34 : 0.27);
+    const torsoH = h * 0.42;
+    ctx.fillStyle = p.color;
+    rr(ctx, base.x - torsoW / 2, y - h * 0.78, torsoW, torsoH, torsoW * 0.32);
+    ctx.fill();
+    // Coat split highlight.
+    ctx.fillStyle = 'rgba(255,236,205,0.14)';
+    rr(ctx, base.x - torsoW * 0.32, y - h * 0.74, torsoW * 0.24, torsoH * 0.82, torsoW * 0.12);
+    ctx.fill();
+    // Arms.
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = Math.max(1.2, h * 0.065);
+    const armSwing = stride * h * 0.08;
+    ctx.beginPath();
+    ctx.moveTo(base.x - torsoW * 0.42, y - h * 0.68);
+    ctx.lineTo(base.x - torsoW * 0.52 - armSwing, y - h * 0.4);
+    ctx.moveTo(base.x + torsoW * 0.42, y - h * 0.68);
+    ctx.lineTo(base.x + torsoW * 0.52 + armSwing, y - h * 0.4);
+    ctx.stroke();
+    // Head.
+    const headR = h * 0.105;
+    const headY = y - h * 0.88;
+    screenCircle(ctx, base.x, headY, headR, '#d6a278');
+    // Hair / hat.
+    if (p.hat) {
+      ctx.fillStyle = '#232733';
+      ctx.beginPath();
+      ctx.ellipse(base.x, headY - headR * 0.62, headR * 1.35, headR * 0.42, 0, 0, TAU);
+      ctx.fill();
+      rr(ctx, base.x - headR * 0.72, headY - headR * 1.45, headR * 1.44, headR * 0.95, headR * 0.24);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = Math.abs(p.seed) % 3 === 0 ? '#3c2c25' : '#262a35';
+      ctx.beginPath();
+      ctx.arc(base.x, headY - headR * 0.18, headR * 0.94, Math.PI * 1.04, Math.PI * 1.96);
+      ctx.fill();
+    }
+    // Suitcase.
+    if (p.luggage) {
+      const lx = base.x + torsoW * 0.85;
+      const lw = h * 0.17, lh = h * 0.24;
+      ctx.fillStyle = '#3b2b22';
+      rr(ctx, lx - lw / 2, base.y - lh * 1.25, lw, lh, lw * 0.2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226,186,130,0.45)';
+      ctx.lineWidth = Math.max(1, h * 0.018);
+      ctx.beginPath();
+      ctx.arc(lx, base.y - lh * 1.25, lw * 0.34, Math.PI, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 

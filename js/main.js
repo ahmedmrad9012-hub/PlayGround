@@ -1,10 +1,8 @@
 // Application controller: UI, input, audio hooks, run lifecycle and the frame loop.
 import { Game, LANE_X } from './game.js';
-import { CLASSES, CLASS_BY_ID, POWER_INFO, voiceFile } from './classes.js';
+import { CLASSES, CLASS_BY_ID, POWER_INFO, POWER_KEYS, voiceFile } from './classes.js';
 import { AudioEngine } from './audio.js';
 import { Renderer } from './renderer.js';
-
-const POWER_KEYS = ['uber', 'bonk', 'crit'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -110,15 +108,16 @@ let raf = 0;
 let scrapPulse = 0;
 let scorePulse = 0;
 let lastVoiceAt = -1e9;
-let powerMax = { uber: 1, bonk: 1, crit: 1 };
+const initialPowerMap = (v) => Object.fromEntries(POWER_KEYS.map((k) => [k, v]));
+let powerMax = initialPowerMap(1);
 let runFlags = { flawless: false, lastman: false, smash8: false, smash16: false, smash28: false };
 const toastState = { t: 0, dur: 0 };
 const hudCache = {
   score: '', scrap: '', dist: '', heat: -1, pipsKey: '', warnOn: false, warnKey: '',
   scrapScale: -1, scoreScale: -1,
-  powerOn: { uber: false, bonk: false, crit: false },
-  powerLow: { uber: false, bonk: false, crit: false },
-  powerRatio: { uber: -1, bonk: -1, crit: -1 },
+  powerOn: initialPowerMap(false),
+  powerLow: initialPowerMap(false),
+  powerRatio: initialPowerMap(-1),
 };
 const rosterBtns = new Map();
 
@@ -306,7 +305,7 @@ function hideWarn() {
 }
 
 function resetRunState() {
-  powerMax = { uber: 1, bonk: 1, crit: 1 };
+  powerMax = initialPowerMap(1);
   runFlags = { flawless: false, lastman: false, smash8: false, smash16: false, smash28: false };
   scrapPulse = 0;
   scorePulse = 0;
@@ -456,6 +455,8 @@ function startRun() {
   dyingT = 0;
   audio.unlock();
   audio.setPaused(false);
+  audio.stopMusic();
+  audio.startMusic();
   game.startRun(selectedCls);
   resetRunState();
   renderer.resetFx();
@@ -468,6 +469,7 @@ function startRun() {
 
 function finishRun() {
   app = 'gameover';
+  audio.stopMusic();
   el.controls.classList.add('disabled');
   hideWarn();
 
@@ -505,6 +507,8 @@ function toMenu() {
 
   audio.setPaused(false);
   audio.stopVoice();
+  audio.stopMusic();
+  audio.startMusic();
   game.state = 'menu';
   game.dead = false;
   game.cls = selectedCls;
@@ -604,6 +608,7 @@ function handleEvent(evt) {
       announcerOnce('announcer_am_lastmanalive01.wav', 'lastman');
       break;
     case 'revive':
+    case 'hoverSave':
       audio.sfx('shield');
       classVoice('cheer', { minGap: 0.2, ignoreGate: true });
       announcerOnce('announcer_am_lastmanalive01.wav', 'lastman');
@@ -898,7 +903,8 @@ function init() {
 window.__railRush = {
   game, audio, renderer,
   get app() { return app; },
-  get selectedClass() { return selectedId; },
+  get selectedClass() { return selectedCls; },
+  get selectedClassId() { return selectedId; },
 };
 
 init();
