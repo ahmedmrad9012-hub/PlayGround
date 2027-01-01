@@ -89,11 +89,13 @@ export function emitEffect(r, evt, game) {
     case 'land': {
       const f = S(p.x, 0.03, 0.04);
       if (!f.vis) break;
-      const n = Math.min(8, 3 + Math.floor(evt.impact * 0.45));
+      const maxDust = p.cls && p.cls.id === 'heavy' ? 11 : 8;
+      const n = Math.min(maxDust, 3 + Math.floor(evt.impact * 0.45) + (p.cls && p.cls.id === 'heavy' ? 2 : 0));
       for (let i = 0; i < n; i++) addParticle(r, {
         kind: 'dust', x: f.x + rnd(-32, 32), y: f.y - rnd(0, 8), vx: rnd(-120, 120), vy: rnd(-65, -8),
         gravity: -18, life: rnd(0.3, 0.55), size: rnd(3.5, 6.5) * f.s / 120, color: 'rgba(230,204,170,0.62)',
       });
+      if (p.cls && p.cls.id === 'heavy' && evt.impact > 6.5) r.shake = Math.max(r.shake, 4.5);
       break;
     }
     case 'slide': {
@@ -267,9 +269,13 @@ export function updateEffects(r, dt, frozen) {
 
 export function drawParticles(r) {
   const ctx = r.ctx;
-  for (const p of r.particles) {
+  const ps = r.particles;
+  if (!ps.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
     const a = clamp(p.life / p.maxLife, 0, 1);
-    ctx.save();
     if (p.kind === 'ring') {
       const t = 1 - a;
       ctx.globalAlpha = a * (p.alpha || 0.8);
@@ -281,7 +287,6 @@ export function drawParticles(r) {
     } else if (p.kind === 'spark') {
       ctx.globalAlpha = Math.min(1, a * 1.5) * (p.alpha || 1);
       ctx.strokeStyle = p.color;
-      ctx.lineCap = 'round';
       ctx.lineWidth = Math.max(1, p.size * (0.45 + a * 0.6));
       const k = 0.03;
       ctx.beginPath();
@@ -302,13 +307,15 @@ export function drawParticles(r) {
       ctx.fill();
     } else if (p.kind === 'chunk') {
       ctx.globalAlpha = Math.min(1, a * 1.8);
+      ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
       ctx.fillStyle = p.color;
       ctx.fillRect(-p.size * 0.5, -p.size * 0.36, p.size, p.size * 0.72);
+      ctx.restore();
     }
-    ctx.restore();
   }
+  ctx.restore();
 }
 
 export function drawFloats(r) {
@@ -332,6 +339,12 @@ export function drawFloats(r) {
   ctx.restore();
 }
 
+const SPEED_LINES = Array.from({ length: 26 }, (_, i) => {
+  const sd = Math.abs((Math.sin(i * 91.7) * 43758.5) % 1);
+  const ang = (i / 26) * TAU + (sd - 0.5) * 0.25;
+  return { sd, cos: Math.cos(ang), sin: Math.sin(ang) * 0.74, phOff: sd * 7, speed: 1.7 + sd };
+});
+
 export function drawSpeedLines(r, intensity) {
   if (intensity <= 0.02) return;
   const ctx = r.ctx, W = r.W, H = r.H;
@@ -339,58 +352,78 @@ export function drawSpeedLines(r, intensity) {
   const diag = Math.hypot(W, H);
   ctx.save();
   ctx.lineCap = 'round';
-  for (let i = 0; i < 26; i++) {
-    const seed = (Math.sin(i * 91.7) * 43758.5) % 1;
-    const sd = Math.abs(seed);
-    const ang = (i / 26) * TAU + (sd - 0.5) * 0.25;
-    const ph = (r.time * (1.7 + sd) + sd * 7) % 1;
+  ctx.strokeStyle = '#fff4dc';
+  ctx.lineWidth = Math.max(1, H * 0.0026);
+  for (let i = 0; i < SPEED_LINES.length; i++) {
+    const ln = SPEED_LINES[i];
+    const ph = (r.time * ln.speed + ln.phOff) % 1;
     const r0 = diag * (0.34 + ph * 0.46);
-    const len = diag * (0.045 + sd * 0.05) * intensity;
-    const alpha = (0.16 + sd * 0.3) * intensity * (0.35 + ph * 0.65);
-    const cos = Math.cos(ang), sin = Math.sin(ang) * 0.74;
-    ctx.strokeStyle = `rgba(255,244,220,${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1, H * 0.0026);
+    const len = diag * (0.045 + ln.sd * 0.05) * intensity;
+    ctx.globalAlpha = (0.16 + ln.sd * 0.3) * intensity * (0.35 + ph * 0.65);
     ctx.beginPath();
-    ctx.moveTo(cx + cos * r0, cy + sin * r0);
-    ctx.lineTo(cx + cos * (r0 + len), cy + sin * (r0 + len));
+    ctx.moveTo(cx + ln.cos * r0, cy + ln.sin * r0);
+    ctx.lineTo(cx + ln.cos * (r0 + len), cy + ln.sin * (r0 + len));
     ctx.stroke();
   }
   ctx.restore();
 }
 
+function screenGrads(r) {
+  const key = `${r.W}x${r.H}`;
+  if (r._screenGrads && r._screenGrads.key === key) return r._screenGrads;
+  const ctx = r.ctx, W = r.W, H = r.H;
+  let top = ctx.createLinearGradient(0, 0, 0, H * 0.19);
+  top.addColorStop(0, 'rgba(5,9,15,0.62)');
+  top.addColorStop(1, 'rgba(5,9,15,0)');
+  let bottom = ctx.createLinearGradient(0, H * 0.78, 0, H);
+  bottom.addColorStop(0, 'rgba(5,8,13,0)');
+  bottom.addColorStop(1, 'rgba(5,8,13,0.5)');
+  const cache = { key, top, bottom, tints: new Map() };
+  r._screenGrads = cache;
+  return cache;
+}
+
+function tintGrad(r, color) {
+  const cache = screenGrads(r);
+  let g = cache.tints.get(color);
+  if (g) return g;
+  const ctx = r.ctx, W = r.W, H = r.H;
+  g = ctx.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.32, W / 2, H * 0.55, Math.max(W, H) * 0.74);
+  g.addColorStop(0, hexA(color, 0));
+  g.addColorStop(0.72, hexA(color, 0.05));
+  g.addColorStop(1, hexA(color, 0.26));
+  cache.tints.set(color, g);
+  return g;
+}
+
 export function drawScreenFx(r, game, state) {
   const ctx = r.ctx, W = r.W, H = r.H;
+  const sg = screenGrads(r);
   if (state !== 'menu') {
     // Darken the very top and bottom for HUD and control legibility.
-    let g = ctx.createLinearGradient(0, 0, 0, H * 0.19);
-    g.addColorStop(0, 'rgba(5,9,15,0.62)');
-    g.addColorStop(1, 'rgba(5,9,15,0)');
-    ctx.fillStyle = g;
+    ctx.fillStyle = sg.top;
     ctx.fillRect(0, 0, W, H * 0.19);
-    g = ctx.createLinearGradient(0, H * 0.78, 0, H);
-    g.addColorStop(0, 'rgba(5,8,13,0)');
-    g.addColorStop(1, 'rgba(5,8,13,0.5)');
-    ctx.fillStyle = g;
+    ctx.fillStyle = sg.bottom;
     ctx.fillRect(0, H * 0.78, W, H * 0.22);
   }
   if (state === 'playing' || state === 'paused') {
     const pu = game.powerups;
-    let color = null;
-    if (pu.uber > 0) color = POWER_INFO.uber.color;
-    else if (pu.jetpack > 0) color = POWER_INFO.jetpack.color;
+    let color = null, pulse = 0.8 + 0.2 * Math.sin(r.time * 7);
+    if (pu.uber > 0) {
+      color = POWER_INFO.uber.color;
+      pulse = 0.72 + 0.3 * Math.abs(Math.sin(r.time * 8.5));
+    } else if (pu.jetpack > 0) color = POWER_INFO.jetpack.color;
     else if (pu.crit > 0) color = POWER_INFO.crit.color;
     else if (pu.bonk > 0) color = POWER_INFO.bonk.color;
     else if (pu.multiplier > 0) color = POWER_INFO.multiplier.color;
     else if (pu.magnet > 0) color = POWER_INFO.magnet.color;
     else if (game.player.invuln > 0) color = INVULN_COLOR[game.player.invulnKind] || '#fff0d0';
     if (color) {
-      const pulse = 0.8 + 0.2 * Math.sin(r.time * 7);
-      const g = ctx.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.32, W / 2, H * 0.55, Math.max(W, H) * 0.74);
-      g.addColorStop(0, hexA(color, 0));
-      g.addColorStop(0.72, hexA(color, 0.05 * pulse));
-      g.addColorStop(1, hexA(color, 0.26 * pulse));
-      ctx.fillStyle = g;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = tintGrad(r, color);
       ctx.fillRect(0, 0, W, H);
+      ctx.restore();
     }
   }
   if (r.flash > 0.01) {
@@ -447,19 +480,63 @@ export function spawnRunDust(r, hero, dt, state) {
     const b = S(hero.x + rnd(-0.28, 0.28), hero.y + rnd(0.3, 1.25), -0.12);
     if (b.vis) addParticle(r, { kind: 'spark', x: b.x, y: b.y, vx: rnd(-55, 55), vy: rnd(50, 130), gravity: -40, drag: 0.8, life: rnd(0.3, 0.5), size: rnd(2.2, 4), color: Math.random() < 0.6 ? POWER_INFO.crit.color : '#ffe9b0', len: 12 });
   }
+  const clsId = hero.cls && hero.cls.id;
   if (hero.grounded) {
-    r.dustTimer = state === 'menu' ? 0.09 : 0.07;
+    r.dustTimer = state === 'menu' ? 0.09 : (clsId === 'heavy' ? 0.09 : 0.07);
     const f = S(hero.x + rnd(-0.16, 0.16), 0.03, -0.12);
-    if (f.vis) addParticle(r, {
-      kind: 'dust', x: f.x + rnd(-8, 8), y: f.y - rnd(0, 5), vx: rnd(-45, 45) - hero.lean * 140, vy: rnd(-42, -8),
-      gravity: -16, drag: 0.8, life: rnd(0.34, 0.6), size: rnd(2.6, 5) * f.s / 120, color: 'rgba(228,198,162,0.48)',
-    });
+    if (f.vis) {
+      addParticle(r, {
+        kind: 'dust', x: f.x + rnd(-8, 8), y: f.y - rnd(0, 5), vx: rnd(-45, 45) - hero.lean * 140, vy: rnd(-42, -8),
+        gravity: -16, drag: 0.8, life: rnd(0.34, 0.6),
+        size: rnd(2.6, 5) * (clsId === 'heavy' ? 1.25 : 1) * f.s / 120, color: 'rgba(228,198,162,0.48)',
+      });
+      if (state !== 'menu' && clsId === 'pyro' && Math.random() < 0.42) {
+        addParticle(r, { kind: 'spark', x: f.x + rnd(-14, 14), y: f.y - rnd(10, 34), vx: rnd(-35, 35), vy: rnd(-90, -30), gravity: -35, drag: 0.7, life: rnd(0.25, 0.5), size: rnd(2, 3.4), color: Math.random() < 0.5 ? '#ff9a3c' : '#ffd257', len: 8 });
+      } else if (state !== 'menu' && clsId === 'engineer' && Math.random() < 0.22) {
+        addParticle(r, { kind: 'spark', x: f.x + rnd(-18, 18), y: f.y - rnd(4, 16), vx: rnd(-70, 70), vy: rnd(-90, -30), gravity: 260, drag: 0.5, life: rnd(0.18, 0.32), size: 2.2, color: '#7cff6b', len: 9 });
+      } else if (state !== 'menu' && clsId === 'medic' && Math.random() < 0.22) {
+        addParticle(r, { kind: 'dust', x: f.x + rnd(-16, 16), y: f.y - rnd(6, 22), vx: rnd(-18, 18), vy: rnd(-40, -15), gravity: -10, drag: 0.6, life: rnd(0.3, 0.5), size: rnd(2, 3.4), color: 'rgba(240,231,213,0.45)' });
+      }
+    }
   } else {
     r.dustTimer = 0.06;
   }
 }
 
 // ---------- Hero sprite ----------
+const CLASS_ANIM = {
+  scout:    { bob: 0.055, rock: 0.060, squash: 0.030, stretch: 1.05, tread: 0.06, idle: 'bounce', idleAmp: 0.032, scale: 0.985 },
+  soldier:  { bob: 0.043, rock: 0.036, squash: 0.016, stretch: 1.12, tread: 0.07, idle: 'sway',   idleAmp: 0.026, scale: 1.030 },
+  pyro:     { bob: 0.047, rock: 0.052, squash: 0.022, stretch: 1.00, tread: 0.05, idle: 'twitch', idleAmp: 0.028, scale: 1.000 },
+  demoman:  { bob: 0.048, rock: 0.070, squash: 0.022, stretch: 1.02, tread: 0.08, idle: 'sway',   idleAmp: 0.040, scale: 1.020 },
+  heavy:    { bob: 0.050, rock: 0.030, squash: 0.032, stretch: 0.92, tread: 0.10, idle: 'stomp',  idleAmp: 0.020, scale: 1.045 },
+  engineer: { bob: 0.038, rock: 0.034, squash: 0.020, stretch: 0.98, tread: 0.04, idle: 'bob',    idleAmp: 0.018, scale: 1.000 },
+  medic:    { bob: 0.034, rock: 0.030, squash: 0.014, stretch: 1.07, tread: 0.04, idle: 'float',  idleAmp: 0.022, scale: 1.020 },
+  sniper:   { bob: 0.028, rock: 0.026, squash: 0.010, stretch: 1.04, tread: 0.03, idle: 'sway',   idleAmp: 0.018, scale: 1.030 },
+  spy:      { bob: 0.027, rock: 0.034, squash: 0.010, stretch: 1.02, tread: 0.03, idle: 'cloak',  idleAmp: 0.024, scale: 1.015 },
+};
+const DEFAULT_ANIM = CLASS_ANIM.scout;
+const UBER_RED = '#ff2c1c';
+
+export function getUberTint(r, id, img) {
+  const cache = r._uberTints || (r._uberTints = new Map());
+  const key = `${id}:${img.naturalWidth}x${img.naturalHeight}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  // Lay a dense red wash over the cutout while keeping some of the original shading.
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(255,40,24,0.74)';
+  g.fillRect(0, 0, c.width, c.height);
+  if (cache.size > 3) cache.clear();
+  cache.set(key, c);
+  return c;
+}
+
 export function drawHero(r, state, hero) {
   const ctx = r.ctx, t = r.time;
   const img = r.getPortrait(hero.cls.id);
@@ -467,9 +544,23 @@ export function drawHero(r, state, hero) {
   const ground = r.proj(hero.x, 0.02, 0);
   if (!ground.vis) return;
 
+  const clsId = hero.cls.id;
+  const anim = CLASS_ANIM[clsId] || DEFAULT_ANIM;
+  const pu = hero.powerups || {};
+  const dead = !!hero.dead;
+  const sliding = hero.sliding > 0 && !dead;
+  const grounded = hero.grounded && !dead;
+  const air = !hero.grounded && !dead;
+  const jet = pu.jetpack > 0 && !dead;
+  const hover = pu.hoverboard > 0 && !dead;
+  const bonk = pu.bonk > 0 && !dead;
+  const idle = state === 'menu';
+  const aura = auraFor(hero);
+  const isFeign = hero.invuln > 0 && hero.invulnKind === 'feign';
+
   // Crash tumble.
   let yWorld = hero.y, dxWorld = 0, rotCrash = 0, alpha = 1, pivotCenter = false;
-  if (hero.dead) {
+  if (dead) {
     const ct = hero.crashT;
     yWorld = Math.max(0, 2.55 * ct - 3.2 * ct * ct) + hero.y * (1 - Math.min(1, ct * 2));
     rotCrash = -ct * 6.6;
@@ -482,32 +573,25 @@ export function drawHero(r, state, hero) {
   const s = p.s;
   const hpx = 1.58 * s;
   const wpx = hpx * (img.naturalWidth / img.naturalHeight);
-  const sliding = hero.sliding > 0 && !hero.dead;
-  const grounded = hero.grounded && !hero.dead;
-  const pu = hero.powerups || {};
-  const aura = auraFor(hero);
-  const isFeign = hero.invuln > 0 && hero.invulnKind === 'feign';
-  if (isFeign) alpha = Math.min(alpha, 0.62 + 0.08 * Math.sin(t * 9));
-  else if (hero.invuln > 0 && !hero.dead) alpha = 0.82 + 0.18 * Math.sin(t * 24);
-  else if (pu.bonk > 0 && !hero.dead) alpha = 1;
+  if (isFeign) alpha = Math.min(alpha, 0.6 + 0.1 * Math.sin(t * 11));
+  else if (hero.invuln > 0 && !dead) alpha = 0.82 + 0.18 * Math.sin(t * 24);
+  else if (idle && clsId === 'spy') alpha *= 0.84 + 0.1 * Math.sin(t * 2.6);
 
-  // Ground shadow.
+  // Ground shadow (gradient cached per size; alpha modulates height/opacity).
   const heightFactor = clamp(1 - yWorld * 0.22, 0.48, 1);
+  const shR = wpx * (sliding ? 1.25 : 1.0) * 0.74 * heightFactor;
   ctx.save();
   ctx.translate(ground.x, ground.y);
   ctx.scale(1, 0.32);
-  const shR = wpx * (sliding ? 1.25 : 1.0) * 0.74 * heightFactor;
-  const sg = ctx.createRadialGradient(0, 0, shR * 0.15, 0, 0, shR);
-  sg.addColorStop(0, `rgba(4,6,10,${0.5 * heightFactor * alpha})`);
-  sg.addColorStop(1, 'rgba(4,6,10,0)');
-  ctx.fillStyle = sg;
+  ctx.globalAlpha = heightFactor * alpha;
+  ctx.fillStyle = shadowGrad(r, Math.round(shR * 2) / 2);
   ctx.beginPath();
   ctx.arc(0, 0, shR, 0, TAU);
   ctx.fill();
   ctx.restore();
 
   if (aura) {
-    const pulse = 0.78 + 0.22 * Math.sin(t * 7.5);
+    const pulse = 0.78 + 0.22 * Math.sin(t * (aura.kind === 'uber' ? 10 : 7.5));
     // Ground ring.
     ctx.save();
     ctx.translate(ground.x, ground.y);
@@ -520,84 +604,215 @@ export function drawHero(r, state, hero) {
     ctx.arc(0, 0, wpx * 0.95 + hpx * 0.08, 0, TAU);
     ctx.stroke();
     ctx.restore();
-    // Body glow.
+    // Body glow (cached gradient painted through a translate/scale so no
+    // radial-gradient object is allocated every frame).
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const cy = p.y - hpx * (sliding ? 0.28 : 0.5);
-    const gr = ctx.createRadialGradient(p.x, cy, hpx * 0.1, p.x, cy, hpx * 0.86);
-    gr.addColorStop(0, hexA(aura.color, 0.44 * pulse));
-    gr.addColorStop(0.55, hexA(aura.color, 0.17 * pulse));
-    gr.addColorStop(1, hexA(aura.color, 0));
-    ctx.fillStyle = gr;
+    ctx.translate(p.x, cy);
+    ctx.scale(hpx * 0.86, hpx * 0.86);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = auraGrad(r, aura.color);
     ctx.beginPath();
-    ctx.ellipse(p.x, cy, hpx * 0.72, hpx * 0.86, 0, 0, TAU);
+    ctx.ellipse(0, 0, 0.84, 1, 0, 0, TAU);
     ctx.fill();
+    ctx.restore();
+  }
+
+  // Jetpack exhaust flames under the boots; Soldier gets a matching rocket-boot plume while ascending.
+  const rocketBoots = clsId === 'soldier' && air && (hero.vy || 0) > 1.1;
+  if ((jet || rocketBoots) && !sliding) {
+    const scale = jet ? 1 : 0.55;
+    const col = jet ? POWER_INFO.jetpack.color : '#ffb02e';
+    const flick = 0.78 + 0.22 * Math.sin(t * (jet ? 43 : 36));
+    const lift = 0.72 + clamp(hero.vy / 14, -0.18, 0.35);
+    const baseY = p.y - hpx * 0.02;
+    const len = hpx * 0.27 * scale * flick * lift;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const side of [-1, 1]) {
+      const fx = p.x + side * wpx * 0.23;
+      ctx.fillStyle = hexA(col, 0.86);
+      ctx.beginPath();
+      ctx.moveTo(fx - wpx * 0.095 * scale, baseY);
+      ctx.lineTo(fx + wpx * 0.095 * scale, baseY);
+      ctx.lineTo(fx + Math.sin(t * 31 + side) * wpx * 0.035, baseY + len);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,246,196,0.96)';
+      ctx.beginPath();
+      ctx.moveTo(fx - wpx * 0.042 * scale, baseY);
+      ctx.lineTo(fx + wpx * 0.042 * scale, baseY);
+      ctx.lineTo(fx, baseY + len * 0.62);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 
   // Hoverboard deck under the hero's feet.
-  if (pu.hoverboard > 0 && !hero.dead) {
+  if (hover) {
+    const wob = Math.sin(t * 8.5) * 0.045;
     ctx.save();
-    const by = p.y + hpx * 0.025;
+    ctx.translate(p.x, p.y + hpx * 0.025 + Math.sin(t * 9.5) * hpx * 0.006);
+    ctx.rotate(wob);
     const bw = Math.max(wpx * 1.36, hpx * 0.78), bh = Math.max(4, hpx * 0.11);
-    const bglow = ctx.createRadialGradient(p.x, by + bh * 0.5, 0, p.x, by + bh * 0.5, bw * 0.8);
-    bglow.addColorStop(0, hexA(POWER_INFO.hoverboard.color, 0.42));
-    bglow.addColorStop(1, hexA(POWER_INFO.hoverboard.color, 0));
-    ctx.fillStyle = bglow;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = boardGlowGrad(r, POWER_INFO.hoverboard.color, bw);
     ctx.beginPath();
-    ctx.ellipse(p.x, by + bh * 0.5, bw * 0.8, bh * 2.2, 0, 0, TAU);
+    ctx.ellipse(0, bh * 0.5, bw * 0.8, bh * 2.2, 0, 0, TAU);
     ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#1c4c72';
-    rr(ctx, p.x - bw / 2, by - bh * 0.5, bw, bh, bh * 0.5);
+    rr(ctx, -bw / 2, -bh * 0.5, bw, bh, bh * 0.5);
     ctx.fill();
     ctx.fillStyle = POWER_INFO.hoverboard.color;
-    rr(ctx, p.x - bw * 0.36, by - bh * 0.16, bw * 0.72, bh * 0.32, bh * 0.16);
+    rr(ctx, -bw * 0.36, -bh * 0.16, bw * 0.72, bh * 0.32, bh * 0.16);
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillRect(p.x - bw * 0.42, by - bh * 0.42, bw * 0.84, Math.max(1, bh * 0.14));
+    ctx.fillRect(-bw * 0.42, -bh * 0.42, bw * 0.84, Math.max(1, bh * 0.14));
     ctx.restore();
   }
 
+  // Pose offsets: distinct idle, run, air, slide, jetpack, hoverboard and bonk motion.
+  let bob = 0, squash = 1, rock = 0, extraScaleX = 1, extraScaleY = 1;
+  if (idle) {
+    const amp = anim.idleAmp;
+    if (anim.idle === 'bounce') {
+      bob = -Math.abs(Math.sin(t * 5.2)) * hpx * amp;
+      rock = Math.sin(t * 5.2) * 0.045;
+      squash = 1 + Math.sin(t * 10.4) * 0.022;
+    } else if (anim.idle === 'twitch') {
+      bob = Math.sin(t * 4.1) * hpx * amp * 0.45;
+      rock = Math.sin(t * 4.4) * 0.03 + Math.sin(t * 19.2) * 0.012;
+      squash = 1 + Math.sin(t * 8.8) * 0.014;
+    } else if (anim.idle === 'stomp') {
+      bob = Math.sin(t * 2.7) * hpx * amp * 0.55;
+      rock = Math.sin(t * 2.7) * 0.022;
+      squash = 1 + Math.sin(t * 5.4) * 0.022;
+    } else if (anim.idle === 'float') {
+      bob = Math.sin(t * 2.35) * hpx * amp * 1.25;
+      rock = Math.sin(t * 1.8) * 0.028;
+      squash = 1 + Math.sin(t * 2.35 + 0.8) * 0.016;
+    } else if (anim.idle === 'cloak') {
+      bob = Math.sin(t * 1.7) * hpx * amp * 0.65;
+      rock = Math.sin(t * 1.45) * 0.034;
+      squash = 1 + Math.sin(t * 1.7) * 0.012;
+    } else if (anim.idle === 'bob') {
+      bob = -Math.abs(Math.sin(t * 4.4)) * hpx * amp * 0.85;
+      rock = Math.sin(t * 2.8) * 0.026;
+      squash = 1 + Math.sin(t * 8.8) * 0.014;
+    } else {
+      bob = Math.sin(t * 3.1) * hpx * amp * 0.45;
+      rock = Math.sin(t * 2.15) * amp * 2.2;
+      squash = 1 + Math.sin(t * 3.1 + 1) * 0.014;
+    }
+  } else if (grounded && !sliding) {
+    const ph = hero.phase;
+    bob = -Math.abs(Math.sin(ph)) * hpx * anim.bob;
+    rock = Math.sin(ph) * anim.rock;
+    squash = 1 + Math.sin(ph * 2) * anim.squash;
+    // Heavy characters plant on the beat; lighter classes skim.
+    if (clsId === 'heavy') bob += Math.max(0, Math.sin(ph * 2)) * hpx * 0.012;
+  } else if (air && !sliding) {
+    const vy = hero.vy || 0;
+    bob = 0;
+    squash = 1 + clamp(vy * 0.0038, -0.045, 0.07) * anim.stretch;
+    rock = clamp(vy * 0.007, -0.09, 0.09) + hero.lean * 0.35;
+  }
+
+  if (jet && !sliding) {
+    bob -= Math.abs(Math.sin(t * 18)) * hpx * 0.013;
+    rock += Math.sin(t * 13) * 0.016;
+  }
+  if (hover && !sliding) {
+    bob += Math.sin(t * 9) * hpx * 0.016;
+    rock += Math.sin(t * 7.5) * 0.038;
+  }
+  if (bonk && !sliding) {
+    rock += 0.06;
+    squash *= 1.02;
+  }
+
   // Sprite transforms.
-  const bob = grounded && !sliding ? -Math.abs(Math.sin(hero.phase)) * hpx * 0.036 : 0;
-  const squash = grounded && !sliding ? 1 + Math.sin(hero.phase * 2) * 0.016 : 1;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.translate(p.x, p.y + bob);
-  if (hero.dead) {
+  ctx.translate(p.x + (bonk ? Math.sin(t * 56) * hpx * 0.007 : 0), p.y + bob);
+  if (dead) {
     if (pivotCenter) ctx.translate(0, -hpx * 0.5);
     ctx.rotate(rotCrash);
     if (pivotCenter) ctx.translate(0, hpx * 0.5);
-    ctx.scale(1.02, 1.02);
+    ctx.scale(1.02 * anim.scale, 1.02 * anim.scale);
   } else if (sliding) {
     ctx.translate(hpx * 0.02, 0);
-    ctx.rotate(0.24 + hero.lean * 0.5);
-    ctx.scale(1.15, 0.6);
+    ctx.rotate(0.26 + hero.lean * 0.52);
+    ctx.scale(1.16 * anim.scale, 0.57 * anim.scale);
   } else {
-    ctx.rotate(hero.lean * 0.56);
+    ctx.rotate(hero.lean * 0.48 + rock);
     if (hero.spin > 0) {
       ctx.translate(0, -hpx * 0.5);
       ctx.rotate((1 - hero.spin) * TAU);
       ctx.translate(0, hpx * 0.5);
     }
-    ctx.scale(1 / Math.sqrt(squash), squash * (grounded ? 1 : 1.03));
+    const sy = squash * (grounded ? 1 : 1.02);
+    const sx = 1 / Math.sqrt(Math.max(0.72, sy));
+    ctx.scale(sx * anim.scale * extraScaleX, sy * anim.scale * extraScaleY);
   }
-  if (aura) {
-    ctx.shadowColor = hexA(aura.color, 0.95);
-    ctx.shadowBlur = hpx * 0.12;
+  // Faint class-colored running speed streaks behind spin/air heroes.
+  if ((hero.spin > 0 || jet || bonk) && !dead) {
+    ctx.save();
+    ctx.strokeStyle = hexA(hero.cls.accent, jet ? 0.42 : 0.28);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, hpx * 0.016);
+    for (let i = 0; i < 2; i++) {
+      const yy = -hpx * (0.28 + i * 0.2);
+      const len = hpx * (0.22 + 0.08 * Math.sin(t * 23 + i));
+      ctx.beginPath();
+      ctx.moveTo(wpx * 0.3, yy);
+      ctx.lineTo(wpx * 0.3 + len, yy + hpx * 0.025);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  // Slight vertical padding keeps feet planted after trimming.
   ctx.drawImage(img, -wpx / 2, -hpx - hpx * 0.012, wpx, hpx * 1.024);
+
+  // ÜberCharge: unmistakable TF2-style red-hot character tint and rapid pulse.
+  if (pu.uber > 0 && !dead) {
+    const tint = getUberTint(r, clsId, img);
+    if (tint) {
+      const pulse = 0.72 + 0.24 * Math.sin(t * 16.5);
+      ctx.globalAlpha = alpha * pulse;
+      ctx.drawImage(tint, -wpx / 2, -hpx - hpx * 0.012, wpx, hpx * 1.024);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * (0.12 + 0.1 * Math.sin(t * 23));
+      ctx.drawImage(tint, -wpx / 2, -hpx - hpx * 0.012, wpx, hpx * 1.024);
+    }
+  }
   ctx.restore();
 
-  // Little class-colored scarf/trail accent behind the runner.
-  if (!hero.dead && (pu.bonk > 0 || state === 'menu')) {
+  // Red pulse ring around an ÜberCharged runner.
+  if (pu.uber > 0 && !dead) {
+    const pr = hpx * (0.66 + 0.07 * Math.sin(t * 11));
     ctx.save();
-    const col = state === 'menu' ? hexA(hero.cls.accent, 0.45) : hexA(POWER_INFO.bonk.color, 0.55);
+    ctx.globalAlpha = 0.42 + 0.22 * Math.sin(t * 11);
+    ctx.strokeStyle = UBER_RED;
+    ctx.lineWidth = Math.max(1.5, hpx * 0.022);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - hpx * 0.5, wpx * 0.72, pr, 0, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Little class-colored scarf/trail accent behind the runner.
+  if (!dead && (bonk || idle)) {
+    ctx.save();
+    const col = idle ? hexA(hero.cls.accent, 0.45) : hexA(POWER_INFO.bonk.color, 0.55);
     ctx.strokeStyle = col;
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i++) {
-      const yy = p.y - hpx * (0.35 + i * 0.14);
+      const yy = p.y + bob - hpx * (0.35 + i * 0.14);
       const wob = Math.sin(t * 12 + i * 1.7) * hpx * 0.035;
       ctx.lineWidth = Math.max(1.5, hpx * 0.022);
       ctx.beginPath();
@@ -607,4 +822,45 @@ export function drawHero(r, state, hero) {
     }
     ctx.restore();
   }
+}
+
+function shadowGrad(r, radius) {
+  const key = radius.toFixed(1);
+  const cache = r._shadowGrads || (r._shadowGrads = new Map());
+  let g = cache.get(key);
+  if (!g) {
+    g = r.ctx.createRadialGradient(0, 0, radius * 0.15, 0, 0, radius);
+    g.addColorStop(0, 'rgba(4,6,10,0.5)');
+    g.addColorStop(1, 'rgba(4,6,10,0)');
+    if (cache.size > 24) cache.clear();
+    cache.set(key, g);
+  }
+  return g;
+}
+
+function auraGrad(r, color) {
+  const cache = r._auraGrads || (r._auraGrads = {});
+  if (!cache[color]) {
+    const g = r.ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+    g.addColorStop(0, hexA(color, 0.44));
+    g.addColorStop(0.55, hexA(color, 0.17));
+    g.addColorStop(1, hexA(color, 0));
+    cache[color] = g;
+  }
+  return cache[color];
+}
+
+function boardGlowGrad(r, color, bw) {
+  const cache = r._boardGrads || (r._boardGrads = new Map());
+  const radius = bw * 0.8;
+  const key = `${color}:${radius.toFixed(1)}`;
+  let g = cache.get(key);
+  if (!g) {
+    g = r.ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+    g.addColorStop(0, hexA(color, 0.42));
+    g.addColorStop(1, hexA(color, 0));
+    if (cache.size > 16) cache.clear();
+    cache.set(key, g);
+  }
+  return g;
 }

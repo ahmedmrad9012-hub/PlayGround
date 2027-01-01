@@ -227,6 +227,7 @@ function selectClass(id, user = true) {
   selectedCls = cls;
   game.cls = cls;
   store.set('class', id);
+  renderer.warmUberTint(id);
   renderClassInfo();
   syncRoster();
   if (user) {
@@ -859,11 +860,13 @@ function update(dt) {
 function frame(now) {
   raf = requestAnimationFrame(frame);
   if (!lastTs) lastTs = now;
-  let dt = (now - lastTs) / 1000;
+  const rawDt = (now - lastTs) / 1000;
+  let dt = rawDt;
   lastTs = now;
   if (!(dt > 0)) dt = 0;
   else if (dt > 0.05) dt = 0.05;
 
+  renderer.noteFrame(rawDt, app === 'playing');
   update(dt);
   renderer.render(game, app, app === 'menu' ? getMenuHero() : null);
 }
@@ -874,6 +877,7 @@ function init() {
   game.attract.preferLeft = false;
   game.setAttractLayout(true);
   buildRoster();
+  renderer.warmUberTint(selectedId);
   renderClassInfo();
   syncRoster();
   syncSoundUi();

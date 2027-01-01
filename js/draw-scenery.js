@@ -12,6 +12,16 @@ const hexA = (hex, a) => {
   const n = parseInt(h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 };
+// Gradients are cached per resize (r._sceneryGrads is cleared in Renderer.resize).
+function cgrad(r, key, build) {
+  const cache = r._sceneryGrads || (r._sceneryGrads = {});
+  let g = cache[key];
+  if (!g) {
+    g = build(r.ctx, r);
+    cache[key] = g;
+  }
+  return g;
+}
 function rr(ctx, x, y, w, h, r) {
   const rad = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
   ctx.beginPath();
@@ -81,13 +91,16 @@ function mesa(ctx, cx, baseY, w, h, color, alpha) {
 export function drawSky(r, game, state) {
   const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon, t = r.time, camX = r.camX;
 
-  let g = ctx.createLinearGradient(0, -H * 0.08, 0, hz + 4);
-  g.addColorStop(0, '#071321');
-  g.addColorStop(0.3, '#182f4b');
-  g.addColorStop(0.55, '#4b4667');
-  g.addColorStop(0.76, '#b6564c');
-  g.addColorStop(0.92, '#f09252');
-  g.addColorStop(1, '#ffc773');
+  let g = cgrad(r, 'sky', (c) => {
+    const lg = c.createLinearGradient(0, -H * 0.08, 0, hz + 4);
+    lg.addColorStop(0, '#071321');
+    lg.addColorStop(0.3, '#182f4b');
+    lg.addColorStop(0.55, '#4b4667');
+    lg.addColorStop(0.76, '#b6564c');
+    lg.addColorStop(0.92, '#f09252');
+    lg.addColorStop(1, '#ffc773');
+    return lg;
+  });
   ctx.fillStyle = g;
   ctx.fillRect(-40, -40, W + 80, hz + 44);
 
@@ -117,10 +130,13 @@ export function drawSky(r, game, state) {
   ctx.beginPath();
   ctx.rect(-40, -40, W + 80, hz + 2);
   ctx.clip();
-  g = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-  g.addColorStop(0, '#fff4cf');
-  g.addColorStop(0.55, '#ffc169');
-  g.addColorStop(1, '#ef7c43');
+  g = cgrad(r, 'sunDisc', (c) => {
+    const lg = c.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
+    lg.addColorStop(0, '#fff4cf');
+    lg.addColorStop(0.55, '#ffc169');
+    lg.addColorStop(1, '#ef7c43');
+    return lg;
+  });
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(sunX, sunY, sunR, 0, TAU);
@@ -382,18 +398,24 @@ function wallPoster(r, side, z, styleIdx, scroll) {
 // properly occluded by the station wall and ballast drawn afterwards.
 export function drawGroundBase(r, game, state) {
   const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon;
-  let g = ctx.createLinearGradient(0, hz, 0, H + 30);
-  g.addColorStop(0, '#5d403e');
-  g.addColorStop(0.38, '#40363b');
-  g.addColorStop(1, '#1c1b22');
+  let g = cgrad(r, 'groundBase', (c) => {
+    const lg = c.createLinearGradient(0, hz, 0, H + 30);
+    lg.addColorStop(0, '#5d403e');
+    lg.addColorStop(0.38, '#40363b');
+    lg.addColorStop(1, '#1c1b22');
+    return lg;
+  });
   ctx.fillStyle = g;
   ctx.fillRect(-40, hz, W + 80, H - hz + 50);
 
   // Warm horizon glow on the ground.
-  g = ctx.createRadialGradient(W / 2, hz, 0, W / 2, hz, Math.max(W, H) * 0.7);
-  g.addColorStop(0, 'rgba(255,163,95,0.32)');
-  g.addColorStop(0.45, 'rgba(255,130,80,0.1)');
-  g.addColorStop(1, 'rgba(255,120,80,0)');
+  g = cgrad(r, 'groundGlow', (c) => {
+    const rg = c.createRadialGradient(W / 2, hz, 0, W / 2, hz, Math.max(W, H) * 0.7);
+    rg.addColorStop(0, 'rgba(255,163,95,0.32)');
+    rg.addColorStop(0.45, 'rgba(255,130,80,0.1)');
+    rg.addColorStop(1, 'rgba(255,120,80,0)');
+    return rg;
+  });
   ctx.fillStyle = g;
   ctx.fillRect(0, hz, W, H - hz);
 }
@@ -402,20 +424,19 @@ export function drawGround(r, game, state) {
   const ctx = r.ctx, W = r.W, H = r.H, hz = r.horizon, scroll = state === 'menu' ? game.attract.scroll : game.dist;
   const zN = -4.8, zF = 165;
 
-  let g = ctx.createLinearGradient(0, hz, 0, H);
-  g.addColorStop(0, '#6f5750');
-  g.addColorStop(0.18, '#4d474d');
-  g.addColorStop(0.6, '#393840');
-  g.addColorStop(1, '#25242c');
   const P = (x, y, z) => r.proj(x, y, z);
+  const ballastGrad = cgrad(r, 'ballast', (c) => {
+    const lg = c.createLinearGradient(0, hz, 0, H);
+    lg.addColorStop(0, '#6f5750');
+    lg.addColorStop(0.18, '#4d474d');
+    lg.addColorStop(0.6, '#393840');
+    lg.addColorStop(1, '#25242c');
+    return lg;
+  });
+  let g = ballastGrad;
 
   // Ballast corridor.
-  g = ctx.createLinearGradient(0, hz, 0, H);
-  g.addColorStop(0, '#6f5750');
-  g.addColorStop(0.18, '#4d474d');
-  g.addColorStop(0.6, '#393840');
-  g.addColorStop(1, '#25242c');
-  r.quad(P(-3.28, 0, zN), P(3.28, 0, zN), P(3.28, 0, zF), P(-3.28, 0, zF), g);
+  r.quad(P(-3.28, 0, zN), P(3.28, 0, zN), P(3.28, 0, zF), P(-3.28, 0, zF), ballastGrad);
 
   // Per-lane dirt strips.
   for (let i = 0; i < 3; i++) {
@@ -433,10 +454,13 @@ export function drawGround(r, game, state) {
     // Safety line.
     r.quad(P(side * 3.26, 0.184, zN), P(side * 3.37, 0.184, zN), P(side * 3.37, 0.184, zF), P(side * 3.26, 0.184, zF), 'rgba(226,172,62,0.9)');
     // Wall face.
-    g = ctx.createLinearGradient(0, hz, 0, H);
-    g.addColorStop(0, '#5d4a4a');
-    g.addColorStop(0.35, '#3e3c47');
-    g.addColorStop(1, '#252630');
+    g = cgrad(r, 'wall', (c) => {
+      const lg = c.createLinearGradient(0, hz, 0, H);
+      lg.addColorStop(0, '#5d4a4a');
+      lg.addColorStop(0.35, '#3e3c47');
+      lg.addColorStop(1, '#252630');
+      return lg;
+    });
     r.quad(P(px1, 0.18, zN), P(px1, 1.62, zN), P(px1, 1.62, zF), P(px1, 0.18, zF), g);
     // Wall cap.
     r.quad(P(px1, 1.62, zN), P(px1 + side * 0.22, 1.62, zN), P(px1 + side * 0.22, 1.62, zF), P(px1, 1.62, zF), '#55515c');
@@ -484,11 +508,14 @@ export function drawGround(r, game, state) {
   }
 
   // Rails.
-  g = ctx.createLinearGradient(0, hz, 0, H);
-  g.addColorStop(0, '#ffe2ac');
-  g.addColorStop(0.3, '#c3c4c9');
-  g.addColorStop(0.62, '#8c929d');
-  g.addColorStop(1, '#646b78');
+  g = cgrad(r, 'rail', (c) => {
+    const lg = c.createLinearGradient(0, hz, 0, H);
+    lg.addColorStop(0, '#ffe2ac');
+    lg.addColorStop(0.3, '#c3c4c9');
+    lg.addColorStop(0.62, '#8c929d');
+    lg.addColorStop(1, '#646b78');
+    return lg;
+  });
   for (let l = 0; l < 3; l++) {
     const cx = LANE[l];
     for (const off of [-0.5, 0.5]) {
@@ -975,16 +1002,22 @@ const LANE = [-1.55, 0, 1.55];
 
 export function drawHaze(r) {
   const ctx = r.ctx, hz = r.horizon, H = r.H;
-  const g = ctx.createLinearGradient(0, hz - 10, 0, hz + Math.min(H * 0.26, 220));
-  g.addColorStop(0, 'rgba(255,176,106,0.5)');
-  g.addColorStop(0.3, 'rgba(255,148,94,0.2)');
-  g.addColorStop(1, 'rgba(255,140,90,0)');
+  const g = cgrad(r, 'haze', (c) => {
+    const lg = c.createLinearGradient(0, hz - 10, 0, hz + Math.min(H * 0.26, 220));
+    lg.addColorStop(0, 'rgba(255,176,106,0.5)');
+    lg.addColorStop(0.3, 'rgba(255,148,94,0.2)');
+    lg.addColorStop(1, 'rgba(255,140,90,0)');
+    return lg;
+  });
   ctx.fillStyle = g;
   ctx.fillRect(-20, hz - 10, r.W + 40, Math.min(H * 0.28, 240));
-  const gg = ctx.createLinearGradient(0, 0, r.W, 0);
-  gg.addColorStop(0, 'rgba(255,204,136,0)');
-  gg.addColorStop(0.5, 'rgba(255,226,170,0.55)');
-  gg.addColorStop(1, 'rgba(255,204,136,0)');
+  const gg = cgrad(r, 'horizonLine', (c) => {
+    const lg = c.createLinearGradient(0, 0, r.W, 0);
+    lg.addColorStop(0, 'rgba(255,204,136,0)');
+    lg.addColorStop(0.5, 'rgba(255,226,170,0.55)');
+    lg.addColorStop(1, 'rgba(255,204,136,0)');
+    return lg;
+  });
   ctx.fillStyle = gg;
   ctx.fillRect(0, hz - 1.5, r.W, 3);
 }
