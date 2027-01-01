@@ -2,7 +2,11 @@
 import {
   CLASS_BY_ID,
   POWER_BASE_DURATION,
+  POWER_KEYS,
   CRIT_SCORE_MULT,
+  MULTIPLIER,
+  JETPACK_HEIGHT,
+  SNEAKERS_JUMP_MULT,
 } from './classes.js';
 
 export const LANE_X = [-1.55, 0, 1.55];
@@ -15,7 +19,7 @@ const BASE_SPEED = 10.8;
 const SPEED_RAMP = 0.0042;
 const SPEED_MAX_ADD = 9.4;
 const BONK_BOOST = 1.34;
-const POWER_KEYS = ['uber', 'bonk', 'crit'];
+const makePowers = () => Object.fromEntries(POWER_KEYS.map((k) => [k, 0]));
 const SIGNS = ['2FORT ST.', 'UPWARD', 'BADWATER', 'TEUFLAND', 'GRAVEL PIT', 'MANN CO.'];
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -91,7 +95,7 @@ export class Game {
     });
 
     // A short coin trail and a floating power-up on the other side.
-    const pTypes = ['bonk', 'crit', 'uber'];
+    const pTypes = POWER_KEYS;
     const ptype = pTypes[a.powerIdx++ % pTypes.length];
     const trailLane = a.preferLeft ? laneA : laneB;
     if (a.preferLeft) {
@@ -155,8 +159,9 @@ export class Game {
     this.maxHeat = 1;
     this.smashed = 0;
     this.nearMisses = 0;
-    this.powerups = { uber: 0, bonk: 0, crit: 0 };
+    this.powerups = makePowers();
     this.player = this.makePlayer(cls);
+    this.player.powerups = this.powerups;
     this.armor = cls.armor;
     this.reviveReady = cls.revive;
     this.feignReady = cls.feign;
@@ -201,10 +206,12 @@ export class Game {
     const p = this.player;
     const cls = this.cls;
     if (this.state !== 'playing' || p.dead) return;
+    if (this.powerups.jetpack > 0) return;
+    const jumpBoost = cls.jumpMult * (this.powerups.sneakers > 0 ? SNEAKERS_JUMP_MULT : 1);
     if (p.sliding > 0) p.sliding = 0;
     if (p.grounded) {
       p.grounded = false;
-      p.vy = JUMP_V * cls.jumpMult;
+      p.vy = JUMP_V * jumpBoost;
       p.airJumps = cls.airJumps;
       p.slideOnLand = 0;
       p.jumpBuf = 0;
@@ -212,7 +219,7 @@ export class Game {
       this.events.push({ type: 'jump' });
     } else if (p.airJumps > 0) {
       p.airJumps--;
-      p.vy = JUMP_V * 0.94 * cls.jumpMult;
+      p.vy = JUMP_V * 0.94 * jumpBoost;
       p.spin = 1;
       p.jumpBuf = 0;
       this.events.push({ type: 'doubleJump' });
@@ -223,7 +230,7 @@ export class Game {
 
   slide() {
     const p = this.player;
-    if (this.state !== 'playing' || p.dead) return;
+    if (this.state !== 'playing' || p.dead || this.powerups.jetpack > 0) return;
     if (!p.grounded) {
       // Fast-fall and roll on touchdown.
       p.vy = Math.min(p.vy, -16.5);
@@ -251,14 +258,13 @@ export class Game {
     this.updatePlayer(dt, cls);
 
     const bonkActive = this.powerups.bonk > 0;
-    const critActive = this.powerups.crit > 0;
     const base = BASE_SPEED + Math.min(SPEED_MAX_ADD, this.dist * SPEED_RAMP);
     this.baseSpeed = base * cls.speedMult;
     this.speed = this.baseSpeed * (bonkActive ? BONK_BOOST : 1);
     this.diff = clamp(this.dist / 1700, 0, 1);
     const adv = this.speed * dt;
     this.dist += adv;
-    this.score += adv * this.heat * (critActive ? CRIT_SCORE_MULT : 1) * cls.scoreMult;
+    this.score += adv * this.scoreFactor();
 
     // Generate ahead.
     this.nextZ -= adv;
@@ -295,6 +301,12 @@ export class Game {
     }
   }
 
+  scoreFactor() {
+    const crit = this.powerups.crit > 0 ? CRIT_SCORE_MULT : 1;
+    const mult = this.powerups.multiplier > 0 ? MULTIPLIER : 1;
+    return this.heat * crit * mult * this.cls.scoreMult;
+  }
+
   updatePlayer(dt, cls) {
     const p = this.player;
     const k = 1 - Math.exp(-dt * 19);
@@ -305,7 +317,17 @@ export class Game {
 
     if (p.jumpBuf > 0) p.jumpBuf = Math.max(0, p.jumpBuf - dt);
 
-    if (!p.grounded) {
+    if (this.powerups.jetpack > 0) {
+      // Jetpack: lift smoothly above every obstacle and hold altitude.
+      p.grounded = false;
+      p.sliding = 0;
+      p.slideOnLand = 0;
+      p.spin = 0;
+      p.jumpBuf = 0;
+      p.vy = 0;
+      p.y += (JETPACK_HEIGHT - p.y) * Math.min(1, dt * 5.2);
+      if (p.y > JETPACK_HEIGHT + 0.02) p.y = JETPACK_HEIGHT;
+    } else if (!p.grounded) {
       p.vy -= GRAVITY * dt;
       p.y += p.vy * dt;
       if (p.spin > 0) p.spin = Math.max(0, p.spin - dt / 0.44);
@@ -362,7 +384,8 @@ export class Game {
         const hitWidth = o.type === 'train' || o.type === 'oncoming' ? 0.86 : 0.77;
         if (dx < hitWidth) {
           let safe = false;
-          if (o.type === 'low') safe = p.y > 0.6;
+          if (this.powerups.jetpack > 0) safe = true;
+          else if (o.type === 'low') safe = p.y > 0.6;
           else if (o.type === 'high') safe = p.sliding > 0 && p.y < 0.26;
           if (!safe && !o.smashedSafe) {
             this.resolveProtection(o);
@@ -375,7 +398,7 @@ export class Game {
         } else if (!o.passed && dx < 1.95) {
           // A clean pass in an adjacent lane (lanes are 1.55 apart) counts as a near miss.
           o.passed = true;
-          const pts = 25 * this.heat;
+          const pts = Math.round(25 * this.scoreFactor());
           this.score += pts;
           this.nearMisses++;
           this.events.push({ type: 'nearMiss', otype: o.type, lane: o.lane, x: laneX, z: 0.2, points: pts });
@@ -394,6 +417,13 @@ export class Game {
     }
     if (p.invuln > 0) {
       this.smash(o, p.invulnKind || 'invuln');
+      return;
+    }
+    if (this.powerups.hoverboard > 0) {
+      this.powerups.hoverboard = 0;
+      this.startInvuln(1.35, 'hover');
+      this.smash(o, 'hover');
+      this.events.push({ type: 'hoverSave' });
       return;
     }
     if (this.reviveReady) {
@@ -434,7 +464,7 @@ export class Game {
     if (o.dead) return;
     o.dead = true;
     const big = o.type === 'train' || o.type === 'oncoming';
-    const pts = Math.round((big ? 100 : 40) * this.heat * (this.powerups.crit > 0 ? CRIT_SCORE_MULT : 1) * this.cls.scoreMult);
+    const pts = Math.round((big ? 100 : 40) * this.scoreFactor());
     this.score += pts;
     this.smashed++;
     this.events.push({
@@ -451,7 +481,8 @@ export class Game {
     p.invuln = 0;
     this.dead = true;
     this.state = 'dying';
-    this.powerups = { uber: 0, bonk: 0, crit: 0 };
+    this.powerups = makePowers();
+    p.powerups = this.powerups;
     const causes = {
       train: 'Clipped by a freight train.',
       oncoming: 'Head-on with the express.',
@@ -513,6 +544,8 @@ export class Game {
     const cls = this.cls;
     const sy = p.y + (p.sliding > 0 ? 0.35 : 0.8);
     const bonk = this.powerups.bonk > 0;
+    const magnet = this.powerups.magnet > 0;
+    const jetpack = this.powerups.jetpack > 0;
     const critActive = this.powerups.crit > 0;
     let anyDead = false;
     for (const s of this.scraps) {
@@ -523,7 +556,9 @@ export class Game {
       const dz = Math.abs(s.z);
       const dy = Math.abs(s.y - sy);
       let take = false;
-      if (bonk && s.z < 7.2 && s.z > -1.6) take = true;
+      if (magnet && s.z < 10.5 && s.z > -1.7 && dx < 3.35) take = true;
+      else if (jetpack && s.z < 2.2 && s.z > -1.4 && dx < 0.78) take = true;
+      else if (bonk && s.z < 7.2 && s.z > -1.6) take = true;
       else if (cls.autoPull && s.z > -1.3 && s.z < 2.2 && dx < 1.75 && s.y < 2.5) take = true;
       else if (dx < 0.72 * cls.magnetMult && dz < 0.98 && dy < 1.08) take = true;
       if (!take) continue;
@@ -540,12 +575,12 @@ export class Game {
         this.maxHeat = Math.max(this.maxHeat, newHeat);
         this.events.push({ type: 'heatUp', heat: newHeat });
       }
-      const gain = Math.round(10 * value * this.heat * (critActive ? CRIT_SCORE_MULT : 1) * cls.scoreMult);
+      const gain = Math.round(10 * value * this.scoreFactor());
       this.scrap += value;
       this.score += gain;
       this.events.push({
         type: 'scrap', x: s.x, y: s.y, z: Math.max(0.1, s.z), value, gain,
-        streak: this.streak, heat: this.heat, crit: critActive, pulled: bonk || cls.autoPull,
+        streak: this.streak, heat: this.heat, crit: critActive, pulled: bonk || magnet || jetpack || cls.autoPull,
       });
     }
     if (anyDead) this.scraps = this.scraps.filter((s) => !s.dead && s.z >= -8);
@@ -789,9 +824,13 @@ export class Game {
     }
     let type = forceType;
     if (!type) {
-      const pool = ['uber', 'bonk', 'crit'].filter((t) => t !== this.lastPower);
+      const pool = POWER_KEYS.filter((t) => t !== this.lastPower);
       type = pool[Math.floor(Math.random() * pool.length)];
       if (this.powerCount === 0 && !this.lastPower) type = 'bonk';
+      // Keep the classic TF2 power-ups slightly more common than the Subway-style extras.
+      if (!forceType && Math.random() < 0.28) {
+        type = ['uber', 'bonk', 'crit'][Math.floor(Math.random() * 3)];
+      }
     }
     this.powers.push({
       kind: 'power', type, lane, x: LANE_X[lane], y: 1.15, z,

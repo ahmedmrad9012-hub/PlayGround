@@ -5,10 +5,6 @@ import { LANE_X } from './game.js';
 const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
-const TEAMS = {
-  red: { body: '#a92f25', dark: '#6d1c19', light: '#d24b35', stripe: '#f3d59a', roof: '#727884', outline: '#35110e', glow: '255,196,110' },
-  blue: { body: '#29558b', dark: '#17385d', light: '#3f75b3', stripe: '#f3d59a', roof: '#6e7784', outline: '#0b1d32', glow: '255,206,128' },
-};
 
 function hexA(hex, a) {
   const h = hex.replace('#', '');
@@ -117,6 +113,78 @@ function drawGlyph(r, type, rad) {
     ctx.fillStyle = '#fff9e6';
     ctx.fill();
     ctx.stroke();
+  } else if (type === 'jetpack') {
+    // Twin-thruster jetpack silhouette.
+    ctx.fillStyle = '#fff7e2';
+    for (const sx of [-1, 1]) {
+      rr(ctx, sx * rad * 0.2 - rad * 0.18, -rad * 0.58, rad * 0.36, rad * 0.92, rad * 0.16);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx * rad * 0.2 - rad * 0.13, rad * 0.36);
+      ctx.lineTo(sx * rad * 0.2, rad * 0.72);
+      ctx.lineTo(sx * rad * 0.2 + rad * 0.13, rad * 0.36);
+      ctx.closePath();
+      ctx.fillStyle = '#ffe27a';
+      ctx.fill();
+      ctx.fillStyle = '#fff7e2';
+    }
+  } else if (type === 'magnet') {
+    // Horseshoe magnet.
+    ctx.lineWidth = Math.max(1.4, rad * 0.28);
+    ctx.strokeStyle = '#fff7e2';
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.arc(0, -rad * 0.02, rad * 0.42, Math.PI, 0);
+    ctx.moveTo(-rad * 0.42, -rad * 0.02);
+    ctx.lineTo(-rad * 0.42, rad * 0.48);
+    ctx.moveTo(rad * 0.42, -rad * 0.02);
+    ctx.lineTo(rad * 0.42, rad * 0.48);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff6a4a';
+    ctx.beginPath();
+    ctx.moveTo(-rad * 0.42, rad * 0.3);
+    ctx.lineTo(-rad * 0.42, rad * 0.52);
+    ctx.moveTo(rad * 0.42, rad * 0.3);
+    ctx.lineTo(rad * 0.42, rad * 0.52);
+    ctx.stroke();
+  } else if (type === 'sneakers') {
+    // Winged running shoe.
+    ctx.fillStyle = '#fff7e2';
+    ctx.beginPath();
+    ctx.moveTo(-rad * 0.62, rad * 0.34);
+    ctx.lineTo(-rad * 0.48, -rad * 0.12);
+    ctx.quadraticCurveTo(-rad * 0.25, -rad * 0.52, -rad * 0.08, -rad * 0.16);
+    ctx.lineTo(rad * 0.34, rad * 0.06);
+    ctx.quadraticCurveTo(rad * 0.64, rad * 0.14, rad * 0.64, rad * 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(26,74,34,0.8)';
+    ctx.lineWidth = Math.max(1, rad * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(-rad * 0.42, rad * 0.28);
+    ctx.lineTo(rad * 0.48, rad * 0.3);
+    ctx.stroke();
+  } else if (type === 'multiplier') {
+    ctx.font = `400 ${rad * 0.94}px Anton, Impact, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff7e2';
+    ctx.strokeText('2×', 0, rad * 0.05);
+    ctx.fillText('2×', 0, rad * 0.05);
+  } else if (type === 'hoverboard') {
+    // Hoverboard deck with thrust stripes.
+    ctx.save();
+    ctx.rotate(-0.28);
+    ctx.fillStyle = '#fff7e2';
+    rr(ctx, -rad * 0.66, -rad * 0.24, rad * 1.32, rad * 0.48, rad * 0.24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffb34a';
+    rr(ctx, -rad * 0.36, -rad * 0.07, rad * 0.72, rad * 0.14, rad * 0.07);
+    ctx.fill();
+    ctx.restore();
   } else {
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -448,92 +516,314 @@ export function drawHigh(r, o) {
   ctx.restore();
 }
 
+// TF2's "Northern Express" diesel locomotive: charcoal Southern Pacific-style
+// "bloody nose" livery, orange hood and stripe, road number 7331.
+const NX = {
+  body: '#3d424a',
+  bodyLight: '#5b626d',
+  bodyMid: '#474d56',
+  bodyDark: '#25292f',
+  roof: '#292d33',
+  roofLight: '#414750',
+  orange: '#d95a20',
+  orangeLight: '#f07a35',
+  orangeDark: '#8e3410',
+  steel: '#7d8692',
+  silver: '#c2c8d1',
+  glass: '#0d1722',
+  trim: '#171b20',
+};
+
+function drawTrainSideText(r, sideX, text, y, zStart, zEnd, worldHeight, color) {
+  const ctx = r.ctx;
+  const chars = [...text];
+  if (!chars.length) return;
+  const dir = sideX > 0 ? -1 : 1;
+  const zc = (zStart + zEnd) / 2;
+  const step = Math.abs(zEnd - zStart) / chars.length;
+  for (let i = 0; i < chars.length; i++) {
+    const z = zc + dir * (i - (chars.length - 1) / 2) * step;
+    if (z < -6.05) continue;
+    const pt = r.proj(sideX, y, z);
+    if (!pt.vis) continue;
+    const fs = worldHeight * pt.s;
+    if (fs < 3.5) continue;
+    ctx.font = `700 ${fs}px "Barlow Condensed", Impact, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(chars[i], pt.x, pt.y);
+  }
+}
+
+function drawTrainWheels(r, sideX, zList, y = 0.29) {
+  const ctx = r.ctx;
+  for (const z of zList) {
+    if (z < -6.0) continue;
+    const p = r.proj(sideX, y, z);
+    if (!p.vis) continue;
+    const rad = 0.235 * p.s;
+    if (rad < 1.2) continue;
+    // Tire and rim.
+    ctx.fillStyle = '#15181d';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rad, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#3d434c';
+    ctx.lineWidth = Math.max(1, rad * 0.14);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rad * 0.68, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = '#525a66';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rad * 0.3, 0, TAU);
+    ctx.fill();
+    // Highlight spoke.
+    ctx.strokeStyle = 'rgba(210,218,228,0.35)';
+    ctx.lineWidth = Math.max(0.8, rad * 0.08);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rad * 0.74, Math.PI * 1.08, Math.PI * 1.55);
+    ctx.stroke();
+  }
+}
+
 export function drawTrain(r, o) {
   const ctx = r.ctx;
   const x = LANE_X[o.lane], halfW = 0.7, Ht = o.height || 2.55;
   const halfL = o.len / 2, zc = o.z, zn = zc - halfL, zf = zc + halfL;
   if (zf < -6.1 || zn > 100) return;
-  const team = TEAMS[o.team] || TEAMS.red;
   const oncoming = o.type === 'oncoming';
   ctx.save();
   ctx.globalAlpha *= r.fog(Math.max(0, zc));
   const P = (px, py, pz) => r.proj(px, py, pz);
   const znB = Math.max(zn, -6.12);
+  const len = Math.max(0.5, zf - zn);
+
+  // Locomotive proportions. Front nose, then cab, then long engine hood.
+  const noseEnd = zn + Math.min(2.1, len * 0.2);
+  const cabEnd = zn + Math.min(4.25, len * 0.36);
+  const cabStart = noseEnd - 0.28;
+  const noseTop = Math.min(1.92, Ht * 0.76);
+  const hoodTop = Ht - 0.08;
+  const cabTop = Ht;
 
   // Ground shadow.
   if (zn > -6.2) {
-    r.quad(P(x - halfW - 0.14, 0.011, Math.max(zn, -6.1)), P(x + halfW + 0.14, 0.011, Math.max(zn, -6.1)), P(x + halfW + 0.14, 0.011, zf), P(x - halfW - 0.14, 0.011, zf), 'rgba(0,0,0,0.36)');
+    r.quad(P(x - halfW - 0.16, 0.011, Math.max(zn, -6.1)), P(x + halfW + 0.16, 0.011, Math.max(zn, -6.1)), P(x + halfW + 0.16, 0.011, zf), P(x - halfW - 0.16, 0.011, zf), 'rgba(0,0,0,0.4)');
   }
 
-  // Side face.
+  // Side face is only visible on side-lane trains.
   if (Math.abs(x) > 0.08 && zf > znB + 0.05) {
     const sideX = x > 0 ? x - halfW : x + halfW;
-    const sb = P(sideX, 0.06, znB), st = P(sideX, Ht, znB), ft = P(sideX, Ht, zf), fb = P(sideX, 0.06, zf);
-    if (sb.vis && ft.vis) {
-      const g = ctx.createLinearGradient(0, st.y, 0, sb.y);
-      g.addColorStop(0, team.light);
-      g.addColorStop(0.28, team.body);
-      g.addColorStop(1, team.dark);
-      r.quad(sb, st, ft, fb, g, team.outline, Math.min(3, Math.max(1, sb.s * 0.018)));
-      // Windows, doors and stripe.
-      const usable = zf - zn;
-      const count = Math.max(3, Math.round(usable / 2.55));
-      const step = (usable - 0.7) / count;
-      for (let i = 0; i < count; i++) {
-        const za = zn + 0.42 + i * step + step * 0.14;
-        const zb2 = za + step * 0.64;
-        const a2 = Math.max(za, znB + 0.08);
-        const b2 = zb2;
-        if (b2 < znB + 0.12) continue;
-        // Door columns at the ends of every second bay.
-        if (i % 3 === 2 && step > 1.2) {
-          r.quad(P(sideX, 0.25, a2), P(sideX, 2.18, a2), P(sideX, 2.18, b2), P(sideX, 0.25, b2), team.light, team.outline, 1);
-          const wm = (a2 + b2) / 2;
-          r.quad(P(sideX, 1.32, lerp(a2, b2, 0.16)), P(sideX, 2.02, lerp(a2, b2, 0.16)), P(sideX, 2.02, lerp(a2, b2, 0.84)), P(sideX, 1.32, lerp(a2, b2, 0.84)), '#14273a', 'rgba(255,228,178,0.35)', 1);
-          const la = P(sideX, 0.3, wm), lb = P(sideX, 2.15, wm);
-          ctx.strokeStyle = 'rgba(20,16,16,0.55)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.moveTo(la.x, la.y); ctx.lineTo(lb.x, lb.y); ctx.stroke();
-        } else {
-          r.quad(P(sideX, 1.36, a2), P(sideX, 2.1, a2), P(sideX, 2.1, b2), P(sideX, 1.36, b2), '#14273a', 'rgba(255,228,178,0.34)', 1);
-          // Glass glare.
-          const mid = (a2 + b2) / 2, q = (b2 - a2) * 0.2;
-          r.quad(P(sideX, 1.86, mid - q), P(sideX, 2.04, mid - q), P(sideX, 2.04, mid + q * 0.25), P(sideX, 1.86, mid + q * 0.25), 'rgba(255,224,170,0.13)');
+    const fogA = r.fog(Math.max(0, zc));
+    const sideQ = (y0, y1, za, zb, fill, stroke, lw) => {
+      const a = Math.max(za, znB), b = Math.max(zb, znB);
+      if (b - a < 0.02) return;
+      r.quad(P(sideX, y0, a), P(sideX, y1, a), P(sideX, y1, b), P(sideX, y0, b), fill, stroke, lw);
+    };
+
+    // Bogies and wheels (drawn before the frame skirt so they peek out below).
+    const truckA = zn + Math.min(2.55, len * 0.2);
+    const truckB = zf - Math.min(2.65, len * 0.2);
+    const wheelZs = [];
+    for (const tz of [truckA, truckB]) {
+      for (const off of [-0.62, 0, 0.62]) wheelZs.push(tz + off);
+    }
+    drawTrainWheels(r, sideX, wheelZs);
+    // Dark truck frames.
+    for (const tz of [truckA, truckB]) {
+      sideQ(0.13, 0.48, tz - 0.95, tz + 0.95, '#20242a', '#101317', 1);
+      sideQ(0.36, 0.46, tz - 1.05, tz + 1.05, 'rgba(120,130,142,0.35)');
+    }
+
+    // Underframe / walkway shadow.
+    sideQ(0.06, 0.46, znB, zf, '#1b1f24', '#0c0f12', 1);
+    // Fuel tank slung between the trucks.
+    if (truckB - truckA > 3.5) {
+      const ft0 = truckA + 1.1, ft1 = truckB - 1.1;
+      sideQ(0.16, 0.78, ft0, ft1, '#2d3239', '#101317', 1);
+      sideQ(0.7, 0.78, ft0 + 0.1, ft1 - 0.1, 'rgba(170,180,192,0.24)');
+      sideQ(0.23, 0.3, ft0 + 0.2, ft1 - 0.2, 'rgba(0,0,0,0.35)');
+    }
+    // Side walkway step stripe.
+    sideQ(0.46, 0.54, znB, zf, '#6b737f', '#14171b', 1);
+    sideQ(0.5, 0.54, znB, zf, 'rgba(235,238,242,0.22)');
+
+    // Long engine hood.
+    const hoodA = Math.max(cabEnd - 0.15, znB);
+    if (zf > hoodA + 0.05) {
+      const hg = ctx.createLinearGradient(0, P(sideX, hoodTop, zc).y, 0, P(sideX, 0.45, zc).y);
+      hg.addColorStop(0, '#59606b');
+      hg.addColorStop(0.3, NX.bodyMid);
+      hg.addColorStop(0.72, NX.body);
+      hg.addColorStop(1, '#272b31');
+      sideQ(0.45, hoodTop, hoodA, zf, hg, NX.trim, Math.min(2.6, Math.max(1, P(sideX, 1, znB).s * 0.016)));
+
+      // Body panel seams and dark radiator grilles.
+      for (let z = hoodA + 2.4; z < zf - 0.8; z += 2.55) {
+        sideQ(0.56, hoodTop - 0.06, z, z + 0.045, 'rgba(10,13,17,0.48)');
+      }
+      sideQ(1.08, hoodTop - 0.22, Math.max(hoodA + 0.6, zf - 3.9), zf - 0.55, 'rgba(15,18,22,0.66)', 'rgba(130,140,152,0.25)', 1);
+      // Vent louvers near the rear.
+      const lvA = Math.max(hoodA + 0.8, zf - 3.7), lvB = zf - 0.75;
+      for (let y = 1.2; y < hoodTop - 0.28; y += 0.17) {
+        sideQ(y, y + 0.04, lvA, lvB, 'rgba(140,150,163,0.22)');
+        sideQ(y + 0.055, y + 0.085, lvA, lvB, 'rgba(0,0,0,0.32)');
+      }
+      // Signature orange "bloody nose" stripe.
+      sideQ(1.34, 1.54, hoodA, zf, NX.orange, NX.orangeDark, 1);
+      sideQ(1.49, 1.53, hoodA, zf, 'rgba(255,176,112,0.35)');
+      // Northern Express lettering on the long hood.
+      const textA = hoodA + 0.7, textB = Math.min(zf - 0.7, hoodA + 6.3);
+      if (textB - textA > 3.2) {
+        drawTrainSideText(r, sideX, 'NORTHERN', 2.07, textA, textA + (textB - textA) * 0.82, 0.27, `rgba(214,220,228,${0.9 * fogA})`);
+        drawTrainSideText(r, sideX, 'EXPRESS', 1.78, textA + 0.25, textA + (textB - textA) * 0.66, 0.22, `rgba(203,210,219,${0.82 * fogA})`);
+      }
+      // Roof edge highlight.
+      sideQ(hoodTop - 0.045, hoodTop, hoodA, zf, 'rgba(255,222,186,0.2)');
+    }
+
+    // Cab.
+    const cabA = Math.max(cabStart, znB);
+    if (cabEnd > cabA + 0.02) {
+      const cg = ctx.createLinearGradient(0, P(sideX, cabTop, zc).y, 0, P(sideX, 0.45, zc).y);
+      cg.addColorStop(0, '#626a76');
+      cg.addColorStop(0.28, NX.bodyMid);
+      cg.addColorStop(0.75, NX.body);
+      cg.addColorStop(1, '#272b31');
+      sideQ(0.45, cabTop, cabA, cabEnd, cg, NX.trim, Math.min(2.8, Math.max(1, P(sideX, 1, znB).s * 0.018)));
+      // Cab side window.
+      sideQ(1.62, 2.25, cabA + 0.62, Math.min(cabEnd - 0.38, cabA + 1.72), NX.glass, 'rgba(190,198,210,0.45)', 1);
+      // Window glass glint.
+      sideQ(2.13, 2.2, cabA + 0.7, Math.min(cabEnd - 0.5, cabA + 1.5), 'rgba(255,214,160,0.2)');
+      // Cab door outline and handle.
+      sideQ(0.62, 2.31, cabEnd - 0.95, cabEnd - 0.18, 'rgba(32,36,42,0.55)', 'rgba(12,15,18,0.75)', 1);
+      sideQ(1.06, 1.13, cabEnd - 0.64, cabEnd - 0.48, 'rgba(190,198,210,0.55)');
+      // Orange stripe continues across the cab.
+      sideQ(1.34, 1.54, cabA, cabEnd, NX.orange, NX.orangeDark, 1);
+      sideQ(1.49, 1.53, cabA, cabEnd, 'rgba(255,176,112,0.35)');
+      // Small road number beside the cab window.
+      if (cabEnd - cabA > 1.4) drawTrainSideText(r, sideX, '7331', 1.23, cabA + 0.4, cabA + 1.35, 0.16, `rgba(235,238,242,${0.78 * fogA})`);
+      // Cab roof highlight.
+      sideQ(cabTop - 0.05, cabTop, cabA, cabEnd, 'rgba(255,225,190,0.24)');
+    }
+
+    // Orange nose hood.
+    const nA = Math.max(zn + 0.05, znB);
+    if (noseEnd > nA + 0.02) {
+      const ng = ctx.createLinearGradient(0, P(sideX, noseTop, zc).y, 0, P(sideX, 0.48, zc).y);
+      ng.addColorStop(0, NX.orangeLight);
+      ng.addColorStop(0.4, NX.orange);
+      ng.addColorStop(1, NX.orangeDark);
+      sideQ(0.5, noseTop, nA, noseEnd, ng, '#5f220a', Math.min(2.5, Math.max(1, P(sideX, 1, znB).s * 0.016)));
+      // Nose top highlight and seam.
+      sideQ(noseTop - 0.05, noseTop, nA, noseEnd, 'rgba(255,178,110,0.42)');
+      sideQ(0.58, 0.66, nA, noseEnd, 'rgba(70,24,8,0.45)');
+      sideQ(1.28, 1.34, nA + 0.3, noseEnd - 0.25, 'rgba(70,24,8,0.38)');
+    }
+
+    // Handrails along the walkway.
+    ctx.save();
+    const railY = 1.62;
+    ctx.strokeStyle = `rgba(170,179,192,${0.66 * fogA})`;
+    ctx.lineWidth = Math.max(1, P(sideX, 1, znB).s * 0.022);
+    const railZ0 = Math.max(zn + 0.3, -5.9), railZ1 = zf;
+    if (railZ1 > railZ0 + 0.1) {
+      const a = P(sideX, railY, railZ0), b = P(sideX, railY, railZ1);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      // Vertical stanchions.
+      const sCount = Math.max(2, Math.min(9, Math.round((railZ1 - railZ0) / 2.4)));
+      for (let i = 0; i <= sCount; i++) {
+        const z = railZ0 + ((railZ1 - railZ0) * i) / sCount;
+        const p0 = P(sideX, 0.6, z), p1 = P(sideX, railY, z);
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Roof and rooftop machinery.
+  if (zf > Math.max(zn, -5.9)) {
+    const zr = Math.max(zn, -5.9);
+    const A = P(x - halfW + 0.05, Ht, zr), B = P(x + halfW - 0.05, Ht, zr), C = P(x + halfW - 0.05, Ht, zf), D = P(x - halfW + 0.05, Ht, zf);
+    if (A.vis && C.vis) {
+      r.quad(A, B, C, D, NX.roof, '#15181c', 1);
+      // Roof ridge / outer edge highlights.
+      ctx.strokeStyle = 'rgba(255,220,186,0.18)';
+      ctx.lineWidth = 1;
+      for (const u of [-0.52, 0.52]) {
+        const a = P(x + u, Ht, zr), b = P(x + u, Ht, Math.min(zf, 100));
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      // Raised dynamic-brake blister behind the cab.
+      const blA = Math.min(zf - 0.6, zn + Math.max(4.2, len * 0.35)), blB = Math.min(zf - 0.2, blA + 1.75);
+      if (blB > blA + 0.4) {
+        const by = Ht + 0.06;
+        const p0 = P(x - 0.35, by, blA), p1 = P(x + 0.35, by, blA), p2 = P(x + 0.35, by, blB), p3 = P(x - 0.35, by, blB);
+        r.quad(p0, p1, p2, p3, '#454c56', '#1b1f25', 1);
+        // Louver slats.
+        for (let i = 0; i < 4; i++) {
+          const za = blA + 0.25 + i * 0.34, zb = Math.min(blB - 0.15, za + 0.16);
+          const a0 = P(x - 0.29, by + 0.015, za), a1 = P(x + 0.29, by + 0.015, za), a2 = P(x + 0.29, by + 0.015, zb), a3 = P(x - 0.29, by + 0.015, zb);
+          r.quad(a0, a1, a2, a3, 'rgba(16,19,23,0.7)');
         }
       }
-      // Cream speed stripe.
-      r.quad(P(sideX, 0.9, znB), P(sideX, 1.08, znB), P(sideX, 1.08, zf), P(sideX, 0.9, zf), team.stripe);
-      r.quad(P(sideX, 0.84, znB), P(sideX, 0.89, znB), P(sideX, 0.89, zf), P(sideX, 0.84, zf), 'rgba(20,14,14,0.55)');
-      // Roof highlight edge.
-      ctx.strokeStyle = 'rgba(255,226,180,0.3)';
-      ctx.lineWidth = Math.max(1, sb.s * 0.02);
-      ctx.beginPath(); ctx.moveTo(st.x, st.y); ctx.lineTo(ft.x, ft.y); ctx.stroke();
-      // Skirt.
-      r.quad(P(sideX, 0.06, znB), P(sideX, 0.27, znB), P(sideX, 0.27, zf), P(sideX, 0.06, zf), 'rgba(8,10,14,0.72)');
+      // Three round radiator fans along the long hood.
+      const fanStart = Math.min(zf - 1.2, zn + Math.max(6.5, len * 0.5));
+      for (let i = 0; i < 3; i++) {
+        const fz = fanStart + i * Math.min(2.8, Math.max(1.7, (zf - fanStart - 0.7) / 3));
+        if (fz > zf - 0.5) break;
+        const fp = P(x, Ht + 0.03, fz);
+        if (!fp.vis) continue;
+        const fr = 0.34 * fp.s;
+        if (fr < 1) continue;
+        ctx.fillStyle = '#1b1e23';
+        ctx.beginPath();
+        ctx.ellipse(fp.x, fp.y, fr, fr * 0.34, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#3c424b';
+        ctx.beginPath();
+        ctx.ellipse(fp.x, fp.y - fr * 0.06, fr * 0.8, fr * 0.26, 0, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(170,180,194,0.28)';
+        ctx.lineWidth = Math.max(1, fr * 0.08);
+        ctx.stroke();
+      }
+      // Exhaust stack and roof beacon near the cab.
+      const stZ = Math.min(zf - 0.6, zn + Math.max(5.2, len * 0.42));
+      if (stZ > -5.5 && stZ < zf - 0.2) {
+        const sp = P(x, Ht + 0.03, stZ);
+        const sw = Math.max(2, 0.18 * sp.s), sh = Math.max(2, 0.12 * sp.s);
+        ctx.fillStyle = '#1d2025';
+        rr(ctx, sp.x - sw, sp.y - sh * 1.7, sw * 2, sh * 2.1, sh * 0.5);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,160,90,0.25)';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y - sh * 1.55, sw * 0.8, sh * 0.45, 0, 0, TAU);
+        ctx.fill();
+      }
     }
   }
 
-  // Roof.
-  if (zf > Math.max(zn, -5.9)) {
-    const zr = Math.max(zn, -5.9);
-    const A = P(x - halfW + 0.04, Ht, zr), B = P(x + halfW - 0.04, Ht, zr), C = P(x + halfW - 0.04, Ht, zf), D = P(x - halfW + 0.04, Ht, zf);
-    if (A.vis && C.vis) {
-      r.quad(A, B, C, D, team.roof, '#2c313a', 1);
-      // Roof ridge lines.
-      ctx.strokeStyle = 'rgba(20,24,30,0.35)';
-      ctx.lineWidth = 1.2;
-      for (const u of [-0.26, 0.26]) {
-        const a = P(x + u, Ht, zr), b = P(x + u, Ht, zf);
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      }
-      // AC units.
-      const acStart = Math.max(zn, -4.6) + 2.0;
-      for (let i = 0; i < 4; i++) {
-        const z0 = acStart + i * 6.4;
-        if (z0 + 1.6 > zf) break;
-        const y = Ht + 0.07;
-        r.quad(P(x - 0.33, y, z0), P(x + 0.33, y, z0), P(x + 0.33, y, z0 + 1.45), P(x - 0.33, y, z0 + 1.45), '#4f5865', '#242a33', 1);
-        r.quad(P(x - 0.33, y, z0), P(x - 0.33, y, z0 + 1.45), P(x - 0.33, y + 0.09, z0 + 1.45), P(x - 0.33, y + 0.09, z0), '#343c48');
+  // Drifting diesel exhaust trailing behind the stack.
+  {
+    const stackZ = Math.min(zf - 0.6, zn + Math.max(5.2, len * 0.42));
+    if (stackZ > -5.2 && zf > stackZ) {
+      const t = r.time;
+      for (let i = 0; i < 5; i++) {
+        const ph = (t * 0.42 + i / 5) % 1;
+        const pz = stackZ + 0.5 + ph * 3.6;
+        if (pz > 92) continue;
+        const p = P(x + Math.sin(ph * 5 + i * 1.7) * 0.28, Ht + 0.32 + ph * 1.65, pz);
+        if (!p.vis || p.s < 2) continue;
+        const pr = (0.24 + ph * 0.58) * p.s;
+        ctx.save();
+        ctx.globalAlpha = (1 - ph) * 0.3 * r.fog(Math.max(0, pz));
+        ctx.fillStyle = i % 2 ? '#b9a9a2' : '#7a7479';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, pr, 0, TAU);
+        ctx.fill();
+        ctx.restore();
       }
     }
   }
@@ -541,28 +831,30 @@ export function drawTrain(r, o) {
   // Front face (near end of the train).
   if (zn > -5.98) {
     const pf = P(x, 0, zn);
-    if (pf.vis) drawTrainFront(r, o, team, oncoming, pf.s, x, zn);
+    if (pf.vis) drawTrainFront(r, o, oncoming, pf.s, x, zn);
   }
   ctx.restore();
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function drawTrainFront(r, o, team, oncoming, s, x, zn) {
+function drawTrainFront(r, o, oncoming, s, x, zn) {
   const ctx = r.ctx;
   const halfW = 0.7, Ht = o.height || 2.55;
   const left = r.proj(x - halfW, 0, zn).x, right = r.proj(x + halfW, 0, zn).x;
-  const top = r.proj(x, Ht, zn).y, bottom = r.proj(x, 0.14, zn).y;
+  const top = r.proj(x, Ht, zn).y, bottom = r.proj(x, 0.12, zn).y;
   const w = right - left, h = bottom - top;
   if (w < 2.5 || h < 2.5) return;
-  const rTop = Math.min(w * 0.16, h * 0.14);
+  void s;
+  const rTop = Math.min(w * 0.12, h * 0.11);
   const body = () => { rr(ctx, left, top, w, h, rTop); };
 
-  // Body.
+  // Main body: charcoal cab with rounded shoulders.
   const g = ctx.createLinearGradient(0, top, 0, top + h);
-  g.addColorStop(0, team.light);
-  g.addColorStop(0.35, team.body);
-  g.addColorStop(1, team.dark);
+  g.addColorStop(0, NX.bodyLight);
+  g.addColorStop(0.28, NX.bodyMid);
+  g.addColorStop(0.72, NX.body);
+  g.addColorStop(1, NX.bodyDark);
   body();
   ctx.fillStyle = g;
   ctx.fill();
@@ -570,130 +862,207 @@ function drawTrainFront(r, o, team, oncoming, s, x, zn) {
   body();
   ctx.clip();
 
-  // Shading strips.
-  ctx.fillStyle = 'rgba(255,236,200,0.16)';
-  ctx.fillRect(left, top, w, h * 0.055);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fillRect(left, top + h * 0.9, w, h * 0.1);
+  // Top edge highlight and lower shadow.
+  ctx.fillStyle = 'rgba(255,232,204,0.16)';
+  ctx.fillRect(left, top, w, h * 0.045);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(left, top + h * 0.88, w, h * 0.12);
 
-  // Destination board.
-  const dbW = w * 0.5, dbH = Math.max(4, h * 0.095), dbX = left + (w - dbW) / 2, dbY = top + h * 0.055;
-  ctx.fillStyle = '#0e151e';
-  rr(ctx, dbX, dbY, dbW, dbH, dbH * 0.22);
-  ctx.fill();
-  if (w > 54) {
-    ctx.fillStyle = '#ffd27a';
-    ctx.font = `400 ${Math.max(6, dbH * 0.78)}px Anton, Impact, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const label = oncoming ? 'EXPRESS' : o.team === 'blue' ? 'B-LINE' : 'R-LINE';
-    ctx.fillText(label, left + w / 2, dbY + dbH * 0.54);
+  // Roof/cab band.
+  ctx.fillStyle = 'rgba(20,23,28,0.46)';
+  ctx.fillRect(left, top, w, h * 0.09);
+
+  // Number boards "7331" flanking the top headlight.
+  const nbW = w * 0.2, nbH = Math.max(5, h * 0.095);
+  for (const nx of [left + w * 0.2, left + w * 0.8]) {
+    ctx.fillStyle = '#13161a';
+    rr(ctx, nx - nbW / 2, top + h * 0.03, nbW, nbH, nbH * 0.18);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(170,178,190,0.35)';
+    ctx.lineWidth = Math.max(0.8, w * 0.007);
+    ctx.stroke();
+    if (w > 54) {
+      ctx.fillStyle = '#e8e2d2';
+      ctx.font = `700 ${Math.max(5, nbH * 0.72)}px "Barlow Condensed", Impact, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('7331', nx, top + h * 0.03 + nbH * 0.55);
+    }
+  }
+  // Upper center headlight above the windshields.
+  const topLampY = top + h * 0.085;
+  ctx.fillStyle = '#1c1f24';
+  ctx.beginPath(); ctx.arc(left + w * 0.5, topLampY, Math.max(2, w * 0.045), 0, TAU); ctx.fill();
+  ctx.fillStyle = '#fff0c8';
+  ctx.beginPath(); ctx.arc(left + w * 0.5, topLampY, Math.max(1.3, w * 0.028), 0, TAU); ctx.fill();
+
+  // Twin cab windshields.
+  const wsY = top + h * 0.15, wsH = h * 0.215, wsW = w * 0.315, gap = w * 0.055;
+  const wsX1 = left + w * 0.5 - gap / 2 - wsW;
+  const wsX2 = left + w * 0.5 + gap / 2;
+  for (const wx of [wsX1, wsX2]) {
+    ctx.fillStyle = NX.glass;
+    rr(ctx, wx, wsY, wsW, wsH, Math.min(w * 0.035, h * 0.03));
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(198,206,218,0.42)';
+    ctx.lineWidth = Math.max(1, w * 0.008);
+    ctx.stroke();
+    // Glass glare.
+    ctx.save();
+    ctx.beginPath(); rr(ctx, wx, wsY, wsW, wsH, Math.min(w * 0.035, h * 0.03)); ctx.clip();
+    ctx.fillStyle = 'rgba(140,188,226,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(wx + wsW * 0.15, wsY); ctx.lineTo(wx + wsW * 0.43, wsY);
+    ctx.lineTo(wx + wsW * 0.23, wsY + wsH); ctx.lineTo(wx - wsW * 0.05, wsY + wsH);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
 
-  // Windshield.
-  const wsX = left + w * 0.085, wsY = top + h * 0.185, wsW = w * 0.83, wsH = h * 0.3;
-  ctx.fillStyle = '#102235';
-  rr(ctx, wsX, wsY, wsW, wsH, Math.min(w * 0.07, h * 0.05));
+  // Orange waist stripe continuing around the cab.
+  const bandY = top + h * 0.475, bandH = Math.max(3, h * 0.065);
+  ctx.fillStyle = NX.orange;
+  ctx.fillRect(left, bandY, w, bandH);
+  ctx.fillStyle = 'rgba(255,176,112,0.32)';
+  ctx.fillRect(left, bandY, w, Math.max(1, bandH * 0.28));
+  ctx.fillStyle = 'rgba(50,16,6,0.42)';
+  ctx.fillRect(left, bandY + bandH, w, Math.max(1, h * 0.012));
+
+  // Orange "bloody nose" short hood.
+  const hoodW = w * 0.58, hoodL = left + (w - hoodW) / 2, hoodR = hoodL + hoodW;
+  const hoodT = top + h * 0.46, hoodB = top + h * 0.865;
+  const hoodRr = Math.min(w * 0.1, h * 0.08);
+  const hoodGrad = ctx.createLinearGradient(0, hoodT, 0, hoodB);
+  hoodGrad.addColorStop(0, NX.orangeLight);
+  hoodGrad.addColorStop(0.45, NX.orange);
+  hoodGrad.addColorStop(1, NX.orangeDark);
+  ctx.fillStyle = hoodGrad;
+  rr(ctx, hoodL, hoodT, hoodW, hoodB - hoodT, hoodRr);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,238,206,0.4)';
+  ctx.strokeStyle = '#58200a';
+  ctx.lineWidth = Math.max(1, w * 0.014);
+  ctx.stroke();
+  // Hood top highlight.
+  ctx.fillStyle = 'rgba(255,184,120,0.36)';
+  rr(ctx, hoodL + hoodW * 0.06, hoodT + h * 0.012, hoodW * 0.88, Math.max(1.5, h * 0.025), hoodRr * 0.5);
+  ctx.fill();
+  // Hood panel seams and vents.
+  ctx.fillStyle = 'rgba(84,28,8,0.4)';
+  ctx.fillRect(hoodL + hoodW * 0.05, hoodT + h * 0.08, hoodW * 0.9, Math.max(1, h * 0.009));
+  for (const vx of [hoodL + hoodW * 0.16, hoodR - hoodW * 0.16]) {
+    ctx.fillStyle = 'rgba(70,24,8,0.35)';
+    for (let k = 0; k < 3; k++) {
+      ctx.fillRect(vx - w * 0.035, top + h * (0.58 + k * 0.035), w * 0.07, Math.max(1, h * 0.012));
+    }
+  }
+  // Center nose headlight.
+  const noseLightY = top + h * 0.60;
+  const nlr = Math.max(1.8, w * 0.052);
+  ctx.fillStyle = '#2a1d13';
+  ctx.beginPath(); ctx.arc(left + w * 0.5, noseLightY, nlr * 1.45, 0, TAU); ctx.fill();
+  const nlg = ctx.createRadialGradient(left + w * 0.5, noseLightY, 0, left + w * 0.5, noseLightY, nlr);
+  nlg.addColorStop(0, '#fffbe8');
+  nlg.addColorStop(0.6, '#ffe08a');
+  nlg.addColorStop(1, '#ffb23f');
+  ctx.fillStyle = nlg;
+  ctx.beginPath(); ctx.arc(left + w * 0.5, noseLightY, nlr, 0, TAU); ctx.fill();
+  // Marker lights on the hood shoulders.
+  for (const mx of [hoodL + hoodW * 0.1, hoodR - hoodW * 0.1]) {
+    ctx.fillStyle = '#3a2214';
+    ctx.beginPath(); ctx.arc(mx, top + h * 0.55, Math.max(1.2, w * 0.018), 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffcf7a';
+    ctx.beginPath(); ctx.arc(mx, top + h * 0.55, Math.max(0.8, w * 0.011), 0, TAU); ctx.fill();
+  }
+
+  // Steel pilot / snowplow at the bottom.
+  const plowY = top + h * 0.845;
+  ctx.fillStyle = '#343941';
+  ctx.beginPath();
+  ctx.moveTo(left + w * 0.04, plowY);
+  ctx.lineTo(right - w * 0.04, plowY);
+  ctx.lineTo(right - w * 0.11, top + h);
+  ctx.lineTo(left + w * 0.11, top + h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#15181d';
   ctx.lineWidth = Math.max(1, w * 0.012);
   ctx.stroke();
-  // Center divider.
-  ctx.beginPath(); ctx.moveTo(left + w * 0.5, wsY + 1); ctx.lineTo(left + w * 0.5, wsY + wsH - 1); ctx.stroke();
-  // Glass glare.
-  ctx.save();
-  ctx.beginPath(); ctx.rect(wsX, wsY, wsW, wsH); ctx.clip();
-  ctx.fillStyle = 'rgba(255,214,158,0.13)';
-  for (const [u0, u1] of [[0.1, 0.22], [0.58, 0.63]]) {
+  // Plow face highlights / ribs.
+  ctx.strokeStyle = 'rgba(180,190,204,0.28)';
+  ctx.lineWidth = Math.max(1, w * 0.01);
+  for (const u of [0.26, 0.5, 0.74]) {
     ctx.beginPath();
-    ctx.moveTo(left + w * u0, wsY); ctx.lineTo(left + w * u1, wsY);
-    ctx.lineTo(left + w * (u1 - 0.12), wsY + wsH); ctx.lineTo(left + w * (u0 - 0.12), wsY + wsH);
-    ctx.closePath(); ctx.fill();
+    ctx.moveTo(left + w * u, plowY + h * 0.012);
+    ctx.lineTo(left + w * (u - 0.04), top + h - h * 0.012);
+    ctx.stroke();
   }
-  ctx.restore();
-
-  // Cream waist stripe.
-  const bandY = top + h * 0.565, bandH = h * 0.08;
-  ctx.fillStyle = team.stripe;
-  ctx.fillRect(left, bandY, w, bandH);
-  ctx.fillStyle = 'rgba(20,14,14,0.32)';
-  ctx.fillRect(left, bandY + bandH, w, Math.max(1, h * 0.015));
-
-  // Branding.
-  if (w > 90) {
-    ctx.fillStyle = 'rgba(55,28,16,0.62)';
-    ctx.font = `700 ${Math.max(6, h * 0.045)}px "Barlow Condensed", Impact, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('MANN CO. RAIL', left + w * 0.5, bandY + bandH * 0.52);
-  }
-
-  // Bottom bumper: hazard stripes.
-  const bumpY = top + h * 0.88, bumpH = h * 0.12;
-  ctx.fillStyle = '#f0b22c';
-  ctx.fillRect(left, bumpY, w, bumpH);
-  ctx.fillStyle = '#1a1c22';
-  for (let i = -2; i < 12; i++) {
-    const sx = left + i * w * 0.18;
-    ctx.beginPath();
-    ctx.moveTo(sx, bumpY + bumpH); ctx.lineTo(sx + w * 0.075, bumpY + bumpH);
-    ctx.lineTo(sx + w * 0.075 + bumpH, bumpY); ctx.lineTo(sx + bumpH, bumpY);
-    ctx.closePath(); ctx.fill();
-  }
-  // Coupler plate.
-  const cpW = w * 0.26, cpH = h * 0.05;
-  ctx.fillStyle = '#252b34';
-  rr(ctx, left + (w - cpW) / 2, top + h * 0.815, cpW, cpH, cpH * 0.3);
+  // Coupler knuckle.
+  ctx.fillStyle = '#1d2127';
+  rr(ctx, left + w * 0.4, plowY - h * 0.02, w * 0.2, h * 0.085, Math.max(1.5, w * 0.025));
   ctx.fill();
+  ctx.strokeStyle = '#6c7480';
+  ctx.lineWidth = Math.max(1, w * 0.01);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(198,206,218,0.35)';
+  ctx.fillRect(left + w * 0.43, plowY - h * 0.01, w * 0.14, Math.max(1, h * 0.012));
 
-  // Headlights + halo.
-  const ly = top + h * 0.735, lr = Math.max(1.7, w * 0.062), lx1 = left + w * 0.17, lx2 = left + w * 0.83;
-  for (const lx of [lx1, lx2]) {
-    ctx.fillStyle = '#2a1e15';
-    ctx.beginPath(); ctx.arc(lx, ly, lr * 1.35, 0, TAU); ctx.fill();
-    const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr * 1.1);
-    lg.addColorStop(0, '#fffbe8');
-    lg.addColorStop(0.55, '#ffe08a');
-    lg.addColorStop(1, '#ffb23f');
-    ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.arc(lx, ly, lr, 0, TAU); ctx.fill();
+  // Handrails down both sides of the nose/cab.
+  ctx.strokeStyle = 'rgba(186,195,208,0.72)';
+  ctx.lineWidth = Math.max(1, w * 0.011);
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const rx = left + w * (side < 0 ? 0.065 : 0.935);
+    const rx2 = left + w * (side < 0 ? 0.16 : 0.84);
+    ctx.beginPath();
+    ctx.moveTo(rx, top + h * 0.24);
+    ctx.lineTo(rx, plowY + h * 0.02);
+    ctx.lineTo(rx2, plowY + h * 0.02);
+    ctx.stroke();
+    // Small step under the cab.
+    ctx.beginPath();
+    ctx.moveTo(rx - side * w * 0.025, top + h * 0.74);
+    ctx.lineTo(rx + side * w * 0.04, top + h * 0.74);
+    ctx.stroke();
   }
-  ctx.restore(); // end clip
 
-  // Outline.
+  ctx.restore(); // end body clip
+
+  // Body outline.
   body();
-  ctx.strokeStyle = team.outline;
+  ctx.strokeStyle = '#15181c';
   ctx.lineWidth = Math.min(5, Math.max(1.2, w * 0.018));
   ctx.stroke();
 
   // Headlight bloom, painted outside the body clip.
-  const ly2 = top + h * 0.735, lr2 = Math.max(1.7, w * 0.062);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (const lx of [left + w * 0.17, left + w * 0.83]) {
-    const gr = ctx.createRadialGradient(lx, ly2, lr2 * 0.4, lx, ly2, lr2 * (oncoming ? 11 : 5.5));
+  const bloomY = top + h * 0.60;
+  const br = Math.max(1.8, w * 0.052);
+  for (const [lx, ly, rr2] of [
+    [left + w * 0.5, bloomY, br * (oncoming ? 11 : 5.5)],
+    [left + w * 0.5, top + h * 0.085, Math.max(2, w * 0.035) * (oncoming ? 6 : 3.5)],
+  ]) {
+    const gr = ctx.createRadialGradient(lx, ly, rr2 * 0.08, lx, ly, rr2);
     gr.addColorStop(0, `rgba(255,232,170,${oncoming ? 0.85 : 0.42})`);
     gr.addColorStop(0.4, `rgba(255,190,100,${oncoming ? 0.28 : 0.12})`);
     gr.addColorStop(1, 'rgba(255,160,60,0)');
     ctx.fillStyle = gr;
-    ctx.beginPath(); ctx.arc(lx, ly2, lr2 * (oncoming ? 11 : 5.5), 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(lx, ly, rr2, 0, TAU); ctx.fill();
   }
   if (oncoming) {
     // Twin beams sweeping toward the camera.
-    for (const lx of [left + w * 0.17, left + w * 0.83]) {
-      const beam = ctx.createLinearGradient(0, ly2, 0, ly2 + h * 1.25);
+    for (const lx of [left + w * 0.34, left + w * 0.66]) {
+      const beam = ctx.createLinearGradient(0, bloomY, 0, bloomY + h * 1.25);
       beam.addColorStop(0, 'rgba(255,236,176,0.34)');
       beam.addColorStop(1, 'rgba(255,200,110,0)');
       ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(lx - lr2 * 0.8, ly2);
-      ctx.lineTo(lx + lr2 * 0.8, ly2);
-      ctx.lineTo(lx + w * 0.36, ly2 + h * 1.25);
-      ctx.lineTo(lx - w * 0.36, ly2 + h * 1.25);
+      ctx.moveTo(lx - br * 0.8, bloomY);
+      ctx.lineTo(lx + br * 0.8, bloomY);
+      ctx.lineTo(lx + w * 0.36, bloomY + h * 1.25);
+      ctx.lineTo(lx - w * 0.36, bloomY + h * 1.25);
       ctx.closePath();
       ctx.fill();
     }
   }
   ctx.restore();
-  void s;
 }

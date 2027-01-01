@@ -1,23 +1,10 @@
-// WebAudio engine: original synthesized music + SFX, plus TF2 voice clips.
-import { AUDIO_MANIFEST } from './classes.js';
-
-const STEP_DUR = 60 / 132 / 4; // 132 BPM, sixteenth notes
-const MUSIC_VOL = 0.5;
-const DUCK_VOL = 0.1;
+// WebAudio engine: TF2 soundtrack shuffle, synthesized SFX and TF2 voice clips.
+import { AUDIO_MANIFEST, MUSIC_TRACKS } from './classes.js';
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
-
-const BASS = [
-  40, 40, 0, 40, 43, 0, 45, 0, 40, 40, 0, 40, 38, 0, 35, 0,
-  40, 40, 0, 40, 43, 0, 45, 0, 48, 0, 47, 45, 43, 0, 42, 0,
-];
-const LEAD = [
-  64, 0, 0, 67, 69, 0, 71, 0, 69, 0, 67, 0, 64, 0, 62, 0,
-  64, 0, 0, 67, 69, 0, 71, 0, 74, 0, 71, 0, 69, 0, 67, 0,
-];
-const KICK = new Set([0, 4, 8, 10, 12, 16, 20, 22, 24, 28]);
-const SNARE = new Set([4, 12, 20, 28]);
 const SCRAP_NOTES = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19];
+const MUSIC_VOL = 0.5;
+const DUCK_VOL = 0.1;
 
 export class AudioEngine {
   constructor() {
@@ -31,16 +18,22 @@ export class AudioEngine {
     this.currentVoice = null;
     this._preload = null;
     this._ready = null;
-    this._timer = null;
-    this._step = 0;
-    this._nextTime = 0;
+    this.musicActive = false;
+    this.musicTrack = null;
+    this.musicSource = null;
+    this.musicOffset = 0;
+    this.musicStartedAt = 0;
+    this._musicToken = 0;
+    this._decodeSeq = 0;
+    this._lastMusic = null;
     this._duckUntil = 0;
+    this._duckTimer = null;
     this._preload = this.fetchAll();
   }
 
   fetchAll() {
     return Promise.all(
-      AUDIO_MANIFEST.map(async (file) => {
+      [...AUDIO_MANIFEST, ...MUSIC_TRACKS].map(async (file) => {
         try {
           const res = await fetch(`assets/audio/${file}`);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -54,6 +47,7 @@ export class AudioEngine {
 
   // Must be called from a user gesture the first time.
   unlock() {
+    let fresh = false;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return Promise.resolve();
@@ -64,12 +58,14 @@ export class AudioEngine {
         return Promise.resolve();
       }
       this.buildGraph();
-      if (this.musicEnabled) this.startMusic();
+      fresh = true;
     }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     if (!this._ready) {
       this._ready = this._preload.then(() => this.decodeAll()).catch((err) => console.warn('Audio decode failed', err));
     }
+    // First user gesture: bring up the shuffled TF2 soundtrack in the menu.
+    if (fresh && this.musicEnabled && !this.musicActive) this.startMusic();
     return this._ready;
   }
 
@@ -95,16 +91,6 @@ export class AudioEngine {
     this.musicBus.connect(this.master);
     this.voiceBus.connect(this.master);
 
-    // Surf-style slapback echo for the lead plucks.
-    this.delay = ctx.createDelay(0.6);
-    this.delay.delayTime.value = STEP_DUR * 3;
-    this.delayFb = ctx.createGain();
-    this.delayFb.gain.value = 0.26;
-    this.delayWet = ctx.createGain();
-    this.delayWet.gain.value = 0.42;
-    this.delay.connect(this.delayFb).connect(this.delay);
-    this.delay.connect(this.delayWet).connect(this.musicBus);
-
     // White noise buffer for drums / whooshes.
     const len = Math.floor(ctx.sampleRate * 1.5);
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -117,6 +103,9 @@ export class AudioEngine {
     if (!ctx) return;
     const jobs = [];
     for (const [file, raw] of this.raw) {
+      // Music is decoded on demand, one track at a time, so long soundtrack
+      // clips do not all sit decompressed in memory on phones.
+      if (MUSIC_TRACKS.includes(file)) continue;
       if (this.buffers.has(file)) continue;
       jobs.push(
         ctx.decodeAudioData(raw.slice(0))
@@ -125,6 +114,27 @@ export class AudioEngine {
       );
     }
     return Promise.all(jobs);
+  }
+
+  async _decodeTrack(track) {
+    if (!this.ctx || !track) return null;
+    if (this.buffers.has(track)) return this.buffers.get(track);
+    const raw = this.raw.get(track);
+    if (!raw) return null;
+    const seq = ++this._decodeSeq;
+    try {
+      const buf = await this.ctx.decodeAudioData(raw.slice(0));
+      if (seq === this._decodeSeq) {
+        for (const other of MUSIC_TRACKS) {
+          if (other !== track) this.buffers.delete(other);
+        }
+        this.buffers.set(track, buf);
+      }
+      return buf;
+    } catch (err) {
+      console.warn('Could not decode', track, err.message);
+      return null;
+    }
   }
 
   setEnabled(on) {
@@ -139,184 +149,140 @@ export class AudioEngine {
   setMusicEnabled(on) {
     this.musicEnabled = Boolean(on);
     if (!this.ctx) return;
-    if (this.musicEnabled) this.startMusic();
+    if (!this.musicEnabled) this._pauseTrack();
+    else if (this.musicActive && !this.paused) this._resumeTrack();
     this.applyMusicGain();
   }
 
   setPaused(paused) {
     this.paused = Boolean(paused);
-    if (this.paused) this.stopVoice();
+    if (this.paused) {
+      this.stopVoice();
+      this._pauseTrack();
+    } else if (this.musicActive) {
+      this._resumeTrack();
+    }
     this.applyMusicGain();
   }
 
   applyMusicGain() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const target = !this.musicEnabled || this.paused ? 0 : t < this._duckUntil ? DUCK_VOL : MUSIC_VOL;
+    const target = !this.musicEnabled || this.paused || !this.musicActive
+      ? 0
+      : t < this._duckUntil ? DUCK_VOL : MUSIC_VOL;
     this.musicBus.gain.setTargetAtTime(target, t, 0.07);
   }
 
+  // ---------- Music: TF2 soundtrack shuffle ----------
   startMusic() {
-    if (!this.ctx || this._timer) return;
-    this._step = 0;
-    this._nextTime = this.ctx.currentTime + 0.1;
-    this._timer = setInterval(() => this.schedule(), 45);
+    if (!this.ctx) return;
+    this.musicActive = true;
+    this.musicOffset = 0;
+    this._stopSource();
+    const token = ++this._musicToken;
+    const ready = this._ready || this._preload.then(() => this.decodeAll());
+    Promise.resolve(ready).then(() => {
+      if (token !== this._musicToken || !this.musicActive || !this.ctx) return;
+      if (!this.musicEnabled || this.paused) return;
+      const track = this._pickTrack();
+      if (track) this._launchTrack(track, 0, token);
+    });
+    this.applyMusicGain();
   }
 
-  schedule() {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    const ducked = t < this._duckUntil;
-    const target = !this.musicEnabled || this.paused ? 0 : ducked ? DUCK_VOL : MUSIC_VOL;
-    this.musicBus.gain.setTargetAtTime(target, t, 0.07);
-    if (ctx.state !== 'running') return;
-    if (this._nextTime < t - 0.08) this._nextTime = t + 0.04;
-    while (this._nextTime < t + 0.16) {
-      if (!this.paused && this.musicEnabled) this.playStep(this._step, this._nextTime);
-      this._nextTime += STEP_DUR;
-      this._step = (this._step + 1) % 32;
+  stopMusic() {
+    this.musicActive = false;
+    this._musicToken++;
+    this._stopSource();
+    this.musicTrack = null;
+    this.musicOffset = 0;
+    this.applyMusicGain();
+  }
+
+  _pickTrack() {
+    const avail = MUSIC_TRACKS.filter((f) => this.raw.has(f) || this.buffers.has(f));
+    if (!avail.length) return null;
+    let pick = avail[Math.floor(Math.random() * avail.length)];
+    if (avail.length > 1 && pick === this._lastMusic) {
+      const idx = avail.indexOf(pick);
+      const others = avail.filter((f) => f !== pick);
+      pick = others[Math.floor(Math.random() * others.length)] || avail[(idx + 1) % avail.length];
     }
+    this._lastMusic = pick;
+    return pick;
   }
 
-  playStep(step, t) {
-    const s = step % 32;
-    if (KICK.has(s)) this.kick(t, s === 4 || s === 12 ? 0.8 : 0.62);
-    if (SNARE.has(s)) this.snare(t);
-    if (s % 2 === 0) this.hat(t, s % 8 === 2 ? 0.13 : s % 4 === 0 ? 0.075 : 0.055, s % 8 === 2 ? 0.13 : 0.035);
-    if (s % 4 === 1) this.shaker(t);
-    const bass = BASS[s];
-    if (bass) this.bass(t, midi(bass), STEP_DUR * 1.25);
-    const lead = LEAD[s];
-    if (lead) this.pluck(t, midi(lead), 0.15);
+  async _launchTrack(track, offset, token) {
+    const buf = await this._decodeTrack(track);
+    if (!buf || token !== this._musicToken) return;
+    if (!this.ctx || !this.musicActive || this.paused || !this.musicEnabled) return;
+    if (this.musicSource) return;
+    this._startTrack(track, buf, offset);
   }
 
-  // ---------- Instruments ----------
-  kick(t, vol = 0.6) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(158, t);
-    o.frequency.exponentialRampToValueAtTime(44, t + 0.12);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    o.connect(g).connect(this.musicBus);
-    o.start(t);
-    o.stop(t + 0.24);
+  _advanceTrack() {
+    if (!this.ctx || !this.musicActive || this.paused || !this.musicEnabled) return;
+    const token = ++this._musicToken;
+    const next = this._pickTrack();
+    if (next) this._launchTrack(next, 0, token);
   }
 
-  snare(t) {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1900;
-    bp.Q.value = 0.7;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.34, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
-    src.connect(bp).connect(g).connect(this.musicBus);
-    src.start(t, Math.random() * 0.9, 0.22);
-    const body = ctx.createOscillator();
-    const bg = ctx.createGain();
-    body.type = 'triangle';
-    body.frequency.setValueAtTime(195, t);
-    body.frequency.exponentialRampToValueAtTime(145, t + 0.08);
-    bg.gain.setValueAtTime(0.2, t);
-    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-    body.connect(bg).connect(this.musicBus);
-    body.start(t);
-    body.stop(t + 0.13);
+  _startTrack(track, buf, offset = 0) {
+    if (!this.ctx || !track || !buf) return;
+    this._stopSource();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.musicBus);
+    src.onended = () => {
+      if (this.musicSource !== src) return;
+      this.musicSource = null;
+      this.musicOffset = 0;
+      this._advanceTrack();
+    };
+    const off = Math.max(0, Math.min(offset, Math.max(0, buf.duration - 0.06)));
+    src.start(this.ctx.currentTime, off);
+    this.musicSource = src;
+    this.musicTrack = track;
+    this.musicOffset = off;
+    this.musicStartedAt = this.ctx.currentTime - off;
   }
 
-  hat(t, vol = 0.06, dur = 0.035) {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 7600;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(hp).connect(g).connect(this.musicBus);
-    src.start(t, Math.random() * 0.9, dur + 0.02);
+  _stopSource() {
+    if (!this.musicSource) return;
+    const src = this.musicSource;
+    this.musicSource = null;
+    src.onended = null;
+    try { src.stop(); } catch { /* already stopped */ }
   }
 
-  shaker(t) {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 5600;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.028, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
-    src.connect(hp).connect(g).connect(this.musicBus);
-    src.start(t, Math.random() * 0.9, 0.05);
+  _currentOffset() {
+    if (!this.musicSource || !this.ctx) return this.musicOffset;
+    const buf = this.musicSource.buffer;
+    const dur = buf ? buf.duration : 0;
+    const raw = this.ctx.currentTime - this.musicStartedAt;
+    return dur > 0 ? raw % dur : Math.max(0, raw);
   }
 
-  bass(t, freq, dur) {
-    const ctx = this.ctx;
-    const g = ctx.createGain();
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(520, t);
-    lp.frequency.exponentialRampToValueAtTime(190, t + dur);
-    lp.Q.value = 3.5;
-    const o1 = ctx.createOscillator();
-    o1.type = 'sawtooth';
-    o1.frequency.value = freq;
-    const o2 = ctx.createOscillator();
-    o2.type = 'square';
-    o2.frequency.value = freq * 0.5;
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.28;
-    o1.connect(lp);
-    o2.connect(g2).connect(lp);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.23, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.07);
-    lp.connect(g).connect(this.musicBus);
-    o1.start(t);
-    o2.start(t);
-    o1.stop(t + dur + 0.1);
-    o2.stop(t + dur + 0.1);
+  _pauseTrack() {
+    if (!this.musicSource) return;
+    this.musicOffset = this._currentOffset();
+    this._stopSource();
   }
 
-  pluck(t, freq, vol = 0.14) {
-    const ctx = this.ctx;
-    const g = ctx.createGain();
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.Q.value = 2.2;
-    lp.frequency.setValueAtTime(2600, t);
-    lp.frequency.exponentialRampToValueAtTime(750, t + 0.28);
-    const o1 = ctx.createOscillator();
-    o1.type = 'sawtooth';
-    o1.frequency.value = freq;
-    const o2 = ctx.createOscillator();
-    o2.type = 'triangle';
-    o2.frequency.value = freq * 1.004;
-    o1.connect(lp);
-    o2.connect(lp);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-    lp.connect(g);
-    g.connect(this.musicBus);
-    g.connect(this.delay);
-    o1.start(t);
-    o2.start(t);
-    o1.stop(t + 0.38);
-    o2.stop(t + 0.38);
+  _resumeTrack() {
+    if (!this.ctx || !this.musicActive || this.paused || !this.musicEnabled) return;
+    if (this.musicSource) return;
+    const ready = this._ready || this._preload.then(() => this.decodeAll());
+    const token = ++this._musicToken;
+    Promise.resolve(ready).then(() => {
+      if (token !== this._musicToken || !this.musicActive || this.paused || !this.musicEnabled || !this.ctx) return;
+      if (this.musicSource) return;
+      const track = this.musicTrack && (this.raw.has(this.musicTrack) || this.buffers.has(this.musicTrack))
+        ? this.musicTrack
+        : this._pickTrack();
+      if (track) this._launchTrack(track, this.musicOffset, token);
+    });
   }
 
   // ---------- SFX ----------
@@ -471,6 +437,12 @@ export class AudioEngine {
       if (duck) {
         const hold = Math.min(2.4, buf.duration / rate + 0.1);
         this._duckUntil = Math.max(this._duckUntil, ctx.currentTime + hold);
+        this.applyMusicGain();
+        if (this._duckTimer) clearTimeout(this._duckTimer);
+        this._duckTimer = setTimeout(() => {
+          this._duckTimer = null;
+          this.applyMusicGain();
+        }, hold * 1000 + 90);
       }
     });
   }

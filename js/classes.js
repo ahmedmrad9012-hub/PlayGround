@@ -136,7 +136,7 @@ export const CLASSES = [
     ink: '#123747',
     trait: 'Power Up',
     traitShort: 'POWER +30%',
-    desc: 'ÜberCharge, Bonk! and Crit power-ups all last 30% longer.',
+    desc: 'Every power-up lasts 30% longer, from ÜberCharge to the Jetpack.',
     stats: { speed: 3, jump: 3, scrap: 4 },
     speedMult: 1,
     jumpMult: 1,
@@ -235,18 +235,38 @@ export const POWER_INFO = {
   uber: { label: 'ÜBER', name: 'ÜberCharge', color: '#d15cff', dark: '#3c1656', glyph: 'Ü', desc: 'Invincible. Smash through trains and barriers.' },
   bonk: { label: 'BONK!', name: 'Bonk!', color: '#3ed8ff', dark: '#0e3e63', glyph: 'B', desc: 'Speed boost and a huge scrap magnet.' },
   crit: { label: 'CRIT!', name: 'Critical', color: '#ffb02e', dark: '#5e2607', glyph: 'C', desc: 'Double points from distance and scrap.' },
+  jetpack: { label: 'JETPACK', name: 'Jetpack', color: '#ff7b45', dark: '#5c2411', glyph: 'J', desc: 'Blast above the lanes and sail over every obstacle.' },
+  magnet: { label: 'MAGNET', name: 'Scrap Magnet', color: '#45e6c4', dark: '#0d4a40', glyph: 'M', desc: 'Pulls every piece of scrap on the tracks straight to you.' },
+  sneakers: { label: 'SNEAKERS', name: 'Super Sneakers', color: '#7cff6b', dark: '#194a22', glyph: 'S', desc: 'Spring-loaded boots launch you 45% higher.' },
+  multiplier: { label: '2× SCORE', name: '2× Multiplier', color: '#ff5fa2', dark: '#5a1235', glyph: '2×', desc: 'Doubles every point you earn while it lasts.' },
+  hoverboard: { label: 'HOVERBOARD', name: 'Hoverboard', color: '#52c7ff', dark: '#123b5e', glyph: 'H', desc: 'Skims the rails and saves you from one crash.' },
 };
 
-export const POWER_BASE_DURATION = { uber: 5.5, bonk: 6.5, crit: 8 };
+export const POWER_KEYS = Object.keys(POWER_INFO);
+export const POWER_BASE_DURATION = {
+  uber: 5.5, bonk: 6.5, crit: 8,
+  jetpack: 6.0, magnet: 8.5, sneakers: 9.0, multiplier: 10, hoverboard: 12,
+};
 export const CRIT_SCORE_MULT = 2;
+export const MULTIPLIER = 2;
+export const JETPACK_HEIGHT = 3.65;
+export const SNEAKERS_JUMP_MULT = 1.45;
+
+// Soundtrack tracks played as background music. "Erad Bread" is the TF2
+// soundtrack track "Red Bread" (the title is often misheard).
+export const MUSIC_TRACKS = [
+  'music/music_medic.mp3',
+  'music/music_more_gun.mp3',
+  'music/music_red_bread.mp3',
+];
 
 // WAV voice lines pulled from the Team Fortress Wiki (see CREDITS.md).
 export const AUDIO_MANIFEST = [
   'scout_cheers01.wav', 'scout_laughhappy01.wav', 'scout_painsevere01.wav',
   'soldier_cheers01.wav', 'soldier_laughhappy01.wav', 'soldier_painsevere01.wav',
   'pyro_cheers01.wav', 'pyro_laughhappy01.wav', 'pyro_paincrticialdeath01.wav',
-  'demoman_cheers01.wav', 'demoman_laughhappy01.wav', 'demoman_painsevere01.wav',
-  'heavy_cheers01.wav', 'heavy_laughhappy01.wav', 'heavy_painsevere01.wav',
+  'demoman_cheers01.wav', 'demoman_laughlong01.wav', 'demoman_painsevere01.wav',
+  'heavy_cheers01.wav', 'heavy_laughlong01.wav', 'heavy_painsevere01.wav',
   'engineer_cheers01.wav', 'engineer_laughhappy01.wav', 'engineer_painsevere01.wav',
   'medic_cheers01.wav', 'medic_laughhappy01.wav', 'medic_painsevere01.wav',
   'sniper_cheers01.wav', 'sniper_laughhappy01.wav', 'sniper_painsevere01.wav',
@@ -257,8 +277,10 @@ export const AUDIO_MANIFEST = [
 ];
 
 export const PAIN_FILE = { pyro: 'pyro_paincrticialdeath01' };
+export const LAUGH_FILE = { heavy: 'heavy_laughlong01.wav', demoman: 'demoman_laughlong01.wav' };
 
 export function voiceFile(clsId, kind) {
   if (kind === 'pain') return `${PAIN_FILE[clsId] || `${clsId}_painsevere01`}.wav`;
+  if (kind === 'laugh' && LAUGH_FILE[clsId]) return LAUGH_FILE[clsId];
   return `${clsId}_${kind === 'cheer' ? 'cheers01' : 'laughhappy01'}.wav`;
 }

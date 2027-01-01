@@ -1,7 +1,7 @@
 // Canvas renderer: perspective projection, entity sorting, camera and frame orchestration.
 import { CLASSES } from './classes.js';
 import {
-  drawSky, drawGround, drawHaze, drawLamp, drawGantry,
+  drawSky, drawGroundBase, drawBuildings, drawGround, drawPlatformLife, drawHaze, drawLamp, drawGantry,
 } from './draw-scenery.js';
 import {
   drawScrap, drawPower, drawLow, drawHigh, drawTrain,
@@ -188,7 +188,10 @@ export class Renderer {
     ctx.translate(shX, shY);
 
     drawSky(this, game, state);
+    drawGroundBase(this, game, state);
+    drawBuildings(this, game, state);
     drawGround(this, game, state);
+    drawPlatformLife(this, game, state);
     drawHaze(this);
 
     const scroll = state === 'menu' ? game.attract.scroll : game.dist;
