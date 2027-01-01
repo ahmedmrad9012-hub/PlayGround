@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f18">
+  <meta name="description" content="Rail Rush — a fan-made TF2-themed endless runner. Pick a mercenary, dodge freight trains and grab the scrap.">
+  <title>Rail Rush — Mann Co. Freight</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0f18'/%3E%3Ctext x='32' y='46' font-family='Impact,sans-serif' font-size='38' text-anchor='middle' fill='%23ffb33a'%3ERR%3C/text%3E%3C/svg%3E">
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/anton.woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="stage" aria-label="Rail Rush game scene"></canvas>
+
+    <!-- ===================== MAIN MENU ===================== -->
+    <section id="menu" class="screen" aria-label="Main menu">
+      <div class="menu-top">
+        <div class="menu-bar">
+          <div class="eyebrow"><span class="eyebrow-dot"></span>Fan-made TF2 tribute</div>
+          <div class="menu-tools">
+            <button id="btn-sfx" class="tool-btn" type="button" aria-pressed="true" aria-label="Toggle sound effects">SFX ON</button>
+            <button id="btn-music" class="tool-btn" type="button" aria-pressed="true" aria-label="Toggle music">MUSIC ON</button>
+          </div>
+        </div>
+        <h1 class="logo">
+          <span class="logo-top">Mann Co. Freight presents</span>
+          <span class="logo-main">RAIL <em>RUSH</em></span>
+        </h1>
+        <p class="tagline">Nine mercenaries. One runaway freight line. Grab the scrap and don't miss a beat.</p>
+      </div>
+
+      <div class="menu-sheet">
+        <div class="class-card" id="class-card">
+          <div class="class-portrait">
+            <img id="sel-portrait" src="assets/portraits/cut/scout.png" alt="" draggable="false">
+          </div>
+          <div class="class-info">
+            <div class="class-role" id="sel-role">Offense · Speedster</div>
+            <h2 class="class-name" id="sel-name">The Scout</h2>
+            <div class="trait-row">
+              <span class="trait-pill" id="sel-trait">2× JUMP</span>
+              <p class="class-desc" id="sel-desc">Tap jump again in mid-air to clear any hurdle. 6% faster on foot.</p>
+            </div>
+            <div class="stats" id="sel-stats" aria-label="Class stats"></div>
+          </div>
+        </div>
+
+        <div class="roster" id="roster" role="tablist" aria-label="Choose a mercenary"></div>
+
+        <div class="play-row">
+          <button id="btn-play" class="btn btn-primary btn-play" type="button" aria-label="Play">PLAY</button>
+          <div class="best-box"><span>BEST</span><b id="best-score">0</b></div>
+        </div>
+        <p class="hint">Swipe to dodge · Tap to jump · Swipe down to slide</p>
+        <p class="fineprint">Unofficial fan-made project · Not affiliated with Valve</p>
+      </div>
+    </section>
+
+    <!-- ===================== IN-GAME HUD ===================== -->
+    <section id="hud" class="hud is-hidden" aria-hidden="true">
+      <div class="hud-top">
+        <div class="hud-left">
+          <div class="hud-class">
+            <img id="hud-portrait" src="assets/portraits/cut/scout.png" alt="" draggable="false">
+            <div class="hud-class-text">
+              <div class="hud-name" id="hud-name">SCOUT</div>
+              <div class="hud-score" id="hud-score">0</div>
+            </div>
+          </div>
+          <div class="heat" id="heat-meter" aria-label="Score heat multiplier">
+            <span class="heat-label">HEAT <b id="hud-heat">×1</b></span>
+            <span class="heat-pips" id="heat-pips"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="power-row" aria-live="polite">
+            <div class="power-chip is-hidden" data-power="uber" style="--pc:#d15cff">
+              <span class="power-dot"></span><span class="power-name">ÜBERCHARGE</span><i class="power-bar"><b></b></i>
+            </div>
+            <div class="power-chip is-hidden" data-power="bonk" style="--pc:#3ed8ff">
+              <span class="power-dot"></span><span class="power-name">BONK!</span><i class="power-bar"><b></b></i>
+            </div>
+            <div class="power-chip is-hidden" data-power="crit" style="--pc:#ffb02e">
+              <span class="power-dot"></span><span class="power-name">CRIT!</span><i class="power-bar"><b></b></i>
+            </div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-stat"><span class="hud-stat-label">SCRAP</span><b id="hud-scrap">0</b></div>
+          <div class="hud-stat"><span class="hud-stat-label">DIST</span><b id="hud-dist">0m</b></div>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"></rect><rect x="14" y="5" width="4" height="14" rx="1.2"></rect></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="warn" class="warn" role="status">
+        <span class="warn-icon">!</span>
+        <span>EXPRESS INBOUND</span>
+        <span id="warn-lane" class="warn-lane">CENTER</span>
+      </div>
+
+      <div id="toast" class="toast" aria-live="polite">
+        <b id="toast-title"></b>
+        <span id="toast-sub"></span>
+      </div>
+
+      <div class="controls" id="controls">
+        <button class="ctrl" data-act="left" type="button" aria-label="Move left">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+        </button>
+        <button class="ctrl ctrl-wide ctrl-jump" data-act="jump" type="button" aria-label="Jump">JUMP</button>
+        <button class="ctrl ctrl-wide ctrl-slide" data-act="slide" type="button" aria-label="Slide">SLIDE</button>
+        <button class="ctrl" data-act="right" type="button" aria-label="Move right">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ===================== PAUSE ===================== -->
+    <section id="pause" class="overlay is-hidden" aria-hidden="true">
+      <div class="overlay-card">
+        <div class="overlay-kicker">Mann Co. break room</div>
+        <h2 class="overlay-title">PAUSED</h2>
+        <div class="overlay-actions">
+          <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+          <div class="overlay-row">
+            <button id="btn-restart-pause" class="btn btn-ghost" type="button">RESTART</button>
+            <button id="btn-quit" class="btn btn-ghost" type="button">CHANGE CLASS</button>
+          </div>
+        </div>
+        <div class="pause-tools">
+          <button id="btn-sfx2" class="tool-btn" type="button" aria-pressed="true">SFX ON</button>
+          <button id="btn-music2" class="tool-btn" type="button" aria-pressed="true">MUSIC ON</button>
+        </div>
+        <p class="overlay-note">Tip: jump the crates, slide under the yellow beams. Grab ÜBERCHARGE to smash straight through trains.</p>
+      </div>
+    </section>
+
+    <!-- ===================== GAME OVER ===================== -->
+    <section id="gameover" class="overlay is-hidden" aria-hidden="true">
+      <div class="overlay-card over-card">
+        <div class="overlay-kicker" id="over-kicker">Run over</div>
+        <h2 class="overlay-title over-title">WIPED OUT</h2>
+        <p class="over-cause" id="over-cause">Clipped by a freight train.</p>
+        <div class="newbest is-hidden" id="new-best">NEW PERSONAL BEST</div>
+        <div class="result-grid">
+          <div class="result main"><span>SCORE</span><b id="res-score">0</b></div>
+          <div class="result"><span>DISTANCE</span><b id="res-dist">0m</b></div>
+          <div class="result"><span>SCRAP</span><b id="res-scrap">0</b></div>
+          <div class="result"><span>SMASHED</span><b id="res-smash">0</b></div>
+          <div class="result"><span>BEST</span><b id="res-best">0</b></div>
+        </div>
+        <div class="overlay-actions">
+          <button id="btn-again" class="btn btn-primary" type="button">RUN AGAIN</button>
+          <button id="btn-change" class="btn btn-ghost" type="button">CHANGE CLASS</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
