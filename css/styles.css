@@ -178,7 +178,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   appearance: none;
   cursor: pointer;
   border: 1px solid rgba(255, 214, 150, 0.26);
-  background: rgba(9, 13, 22, 0.68);
+  background: rgba(9, 13, 22, 0.84);
   color: #f6e3c2;
   font-family: var(--font-ui);
   font-weight: 700;
@@ -188,8 +188,6 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 7px 9px 6px;
   border-radius: 8px;
   white-space: nowrap;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   touch-action: manipulation;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
@@ -245,7 +243,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 5px 9px 4px 7px;
   border-radius: 999px;
   border: 1px solid rgba(255, 200, 120, 0.28);
-  background: rgba(8, 12, 20, 0.55);
+  background: rgba(8, 12, 20, 0.78);
   font-weight: 700;
   font-size: 10px;
   line-height: 1;
@@ -253,8 +251,6 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   text-transform: uppercase;
   color: #ffd9a3;
   white-space: nowrap;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 
 .eyebrow-dot {
@@ -698,10 +694,8 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 5px 13px 5px 5px;
   border-radius: 12px;
   border: 1px solid rgba(255, 214, 150, 0.18);
-  background: linear-gradient(90deg, rgba(8, 12, 21, 0.86), rgba(8, 12, 21, 0.56));
+  background: linear-gradient(90deg, rgba(8, 12, 21, 0.92), rgba(8, 12, 21, 0.74));
   box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.7);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 
 .hud-class img {
@@ -749,9 +743,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 5px 9px;
   border-radius: 9px;
   border: 1px solid rgba(255, 214, 150, 0.14);
-  background: rgba(8, 12, 21, 0.66);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 12, 21, 0.82);
 }
 
 .heat-label {
@@ -812,9 +804,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 4px 7px 5px;
   border-radius: 10px;
   border: 1px solid rgba(255, 214, 150, 0.14);
-  background: rgba(8, 12, 21, 0.66);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 12, 21, 0.82);
 }
 
 .hud-stat-label {
@@ -845,11 +835,9 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 0;
   border-radius: 12px;
   border: 1px solid rgba(255, 214, 150, 0.2);
-  background: rgba(8, 12, 21, 0.72);
+  background: rgba(8, 12, 21, 0.86);
   color: #ffe6be;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   touch-action: manipulation;
   transition: transform 0.08s, background 0.15s;
 }
@@ -876,10 +864,8 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   padding: 3px 7px 4px 5px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--pc) 58%, transparent);
-  background: rgba(8, 12, 21, 0.78);
+  background: rgba(8, 12, 21, 0.9);
   box-shadow: 0 0 16px -5px var(--pc), inset 0 0 12px -6px var(--pc);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   animation: chipIn 0.2s ease-out;
 }
 
@@ -1073,7 +1059,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   place-items: center;
   border-radius: 14px;
   border: 1px solid rgba(255, 220, 170, 0.24);
-  background: linear-gradient(180deg, rgba(27, 35, 52, 0.82), rgba(9, 13, 22, 0.88));
+  background: linear-gradient(180deg, rgba(27, 35, 52, 0.88), rgba(9, 13, 22, 0.94));
   color: #ffe9c4;
   font-family: var(--font-display);
   font-weight: 400;
@@ -1084,8 +1070,6 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
     0 3px 0 rgba(0, 0, 0, 0.42),
     0 10px 22px -10px rgba(0, 0, 0, 0.7),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   cursor: pointer;
   touch-action: none;
   -webkit-user-select: none;
@@ -1127,9 +1111,7 @@ button:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
   align-items: center;
   justify-content: center;
   padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
-  background: radial-gradient(ellipse at 50% 42%, rgba(8, 12, 22, 0.55), rgba(3, 6, 11, 0.88));
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
+  background: radial-gradient(ellipse at 50% 42%, rgba(8, 12, 22, 0.72), rgba(3, 6, 11, 0.92));
 }
 
 .overlay-card {

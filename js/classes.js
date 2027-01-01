@@ -232,7 +232,7 @@ export const CLASSES = [
 export const CLASS_BY_ID = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
 
 export const POWER_INFO = {
-  uber: { label: 'ÜBER', name: 'ÜberCharge', color: '#d15cff', dark: '#3c1656', glyph: 'Ü', desc: 'Invincible. Smash through trains and barriers.' },
+  uber: { label: 'ÜBER', name: 'ÜberCharge', color: '#ff3b30', dark: '#5b0f0c', glyph: 'Ü', desc: 'Invincible. Smash through trains and barriers.' },
   bonk: { label: 'BONK!', name: 'Bonk!', color: '#3ed8ff', dark: '#0e3e63', glyph: 'B', desc: 'Speed boost and a huge scrap magnet.' },
   crit: { label: 'CRIT!', name: 'Critical', color: '#ffb02e', dark: '#5e2607', glyph: 'C', desc: 'Double points from distance and scrap.' },
   jetpack: { label: 'JETPACK', name: 'Jetpack', color: '#ff7b45', dark: '#5c2411', glyph: 'J', desc: 'Blast above the lanes and sail over every obstacle.' },

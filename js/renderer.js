@@ -8,7 +8,7 @@ import {
 } from './draw-objects.js';
 import {
   emitEffect, updateEffects, drawParticles, drawFloats, drawSpeedLines,
-  drawScreenFx, spawnRunDust, drawHero,
+  drawScreenFx, spawnRunDust, drawHero, getUberTint,
 } from './draw-effects.js';
 
 export const CAM_DIST = 6.5;
@@ -81,23 +81,105 @@ export class Renderer {
     return this.portraits.get(id) || null;
   }
 
+  // Build the red ÜberCharge sprite overlay while still on the menu so the
+  // first pickup during a run never pays a canvas-allocation hitch.
+  warmUberTint(id) {
+    const img = this.getPortrait(id);
+    if (!img) return;
+    if (img.complete && img.naturalWidth) {
+      getUberTint(this, id, img);
+    } else if (!img._uberWarm) {
+      img._uberWarm = true;
+      img.addEventListener('load', () => {
+        img._uberWarm = false;
+        if (img.naturalWidth) getUberTint(this, id, img);
+      }, { once: true });
+    }
+  }
+
   resize() {
     const W = Math.max(240, this.canvas.clientWidth || window.innerWidth || 360);
     const H = Math.max(320, this.canvas.clientHeight || window.innerHeight || 640);
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // Keep the backing store reasonable on high-density or very large screens.
-    dpr = Math.min(dpr, Math.max(0.6, Math.sqrt(3.4e6 / (W * H))));
+    // Cap the backing-store budget so high-DPR phones don't rasterize a huge canvas.
+    let baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+    baseDpr = Math.min(baseDpr, Math.max(0.6, Math.sqrt(1_150_000 / (W * H))));
     this.W = W;
     this.H = H;
-    this.dpr = dpr;
-    this.canvas.width = Math.round(W * dpr);
-    this.canvas.height = Math.round(H * dpr);
+    this.baseDpr = baseDpr;
+    // Under sustained stress allow a modest dip below 1x CSS px on
+    // high-density displays; low-density displays can shrink further.
+    this.minDpr = baseDpr > 1.05 ? 0.85 : Math.max(0.55, baseDpr * 0.78);
+    this.quality = 1;
+    this._emaDt = 0;
+    this._slowAccum = 0;
+    this._playElapsed = 0;
+    this._applyDpr();
     this.portrait = H >= W * 1.05;
     this.f = this.portrait
       ? Math.min(W * 1.32, H * 0.62)
       : Math.min(W * 0.48, H * 1.05);
     this.horizon = Math.round(H * (this.portrait ? 0.30 : 0.31));
     this.groundY = this.horizon + CAM_Y * (this.f / CAM_DIST);
+    // Gradients are tied to viewport size / projection scale.
+    this._vignette = null;
+    this._screenGrads = null;
+    this._sceneryGrads = null;
+    this._shadowGrads = null;
+    this._auraGrads = null;
+    this._boardGrads = null;
+  }
+
+  _applyDpr() {
+    const floorQ = this.minDpr / this.baseDpr;
+    this.quality = Math.max(floorQ, Math.min(1, this.quality));
+    this.dpr = Math.max(this.minDpr, Math.min(this.baseDpr, this.baseDpr * this.quality));
+    this.canvas.width = Math.max(1, Math.round(this.W * this.dpr));
+    this.canvas.height = Math.max(1, Math.round(this.H * this.dpr));
+  }
+
+  setQuality(q) {
+    this.quality = Math.max(0, Math.min(1, q));
+    this._applyDpr();
+  }
+
+  // Dynamic resolution: step the backing store down when sustained gameplay
+  // frames miss the 60fps budget, without touching menu crispness.
+  noteFrame(dt, active) {
+    if (!active || !(dt > 0)) {
+      this._emaDt = 0;
+      this._slowAccum = 0;
+      this._playElapsed = 0;
+      return;
+    }
+    const d = Math.min(dt, 0.06);
+    this._playElapsed += d;
+    this._emaDt = this._emaDt ? this._emaDt + (d - this._emaDt) * 0.08 : d;
+    // Ignore startup warm-up frames, then only step down after a sustained
+    // spell of sub-38fps frames (with fast frames actively paying the debt off).
+    if (this._playElapsed > 0.8) {
+      this._slowAccum = Math.max(0, this._slowAccum + d - 0.0175);
+    }
+    if (this._slowAccum > 0.12) {
+      const floorQ = this.minDpr / this.baseDpr;
+      if (this.quality > floorQ + 0.005) {
+        // Scale toward the 54fps budget, but ignore borderline dips and only
+        // take a step sized to the measured average instead of always forcing
+        // the maximum cut.
+        const desired = Math.sqrt((1 / 54) / this._emaDt);
+        if (desired < 0.97) {
+          const factor = clamp(desired, 0.68, 0.97);
+          this.quality = Math.max(floorQ, this.quality * factor);
+          const before = this.dpr;
+          this._applyDpr();
+          this._slowAccum = 0;
+          if (this.dpr < before - 0.005) this._emaDt = 0;
+        } else {
+          this._slowAccum = 0.12;
+        }
+      } else {
+        this._slowAccum = 0;
+      }
+    }
   }
 
   // ---------- Shared projection helpers ----------
@@ -272,13 +354,16 @@ export class Renderer {
 
     // Full-screen tints, flash, and vignette.
     drawScreenFx(this, game, state);
-    const vg = ctx.createRadialGradient(
-      W * 0.5, H * 0.5, Math.min(W, H) * 0.36,
-      W * 0.5, H * 0.5, Math.max(W, H) * 0.8,
-    );
-    vg.addColorStop(0, 'rgba(4,7,12,0)');
-    vg.addColorStop(1, 'rgba(4,7,12,0.42)');
-    ctx.fillStyle = vg;
+    if (!this._vignette) {
+      const vg = ctx.createRadialGradient(
+        W * 0.5, H * 0.5, Math.min(W, H) * 0.36,
+        W * 0.5, H * 0.5, Math.max(W, H) * 0.8,
+      );
+      vg.addColorStop(0, 'rgba(4,7,12,0)');
+      vg.addColorStop(1, 'rgba(4,7,12,0.42)');
+      this._vignette = vg;
+    }
+    ctx.fillStyle = this._vignette;
     ctx.fillRect(0, 0, W, H);
   }
 }
